@@ -1,0 +1,26 @@
+# 플레이어는 별도 작업 공간: eframe의 glow 기능을 켜면 다른 모듈의 eframe API(on_exit 등)도
+# 바뀌므로, 루트 작업 공간과 기능이 섞이지 않게 따로 빌드한다.
+#   cargo build --release --manifest-path apps/player/Cargo.toml --target-dir target
+[workspace]
+
+[package]
+name = "lite-player"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "LiteSuite 미디어 플레이어(libmpv)"
+
+[dependencies]
+suite-core = { path = "../../crates/suite-core" }
+suite-ui = { path = "../../crates/suite-ui" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+libloading = "0.8"
+eframe = { version = "0.38", features = ["glow"] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -17,9 +17,11 @@ case "$TARGET" in
   *apple*)   EXT="";     PLAT="macos" ;;
   *)         EXT="";     PLAT="linux64" ;;
 esac
-MODULES=(hub zip view imgopt pdf memo workspace hwp media)
+MODULES=(hub zip view imgopt pdf memo workspace hwp media player)
 
 cargo build --release --target "$TARGET"
+# 플레이어는 OpenGL 렌더러를 쓰는 별도 작업 공간(결과물은 같은 target 폴더로)
+cargo build --release --target "$TARGET" --manifest-path apps/player/Cargo.toml --target-dir target
 
 DIST="dist"
 BUNDLE="$DIST/LiteSuite-$VERSION-$PLAT"
@@ -33,7 +35,7 @@ cp README.md "$BUNDLE/README.md"
 cat > "$BUNDLE/포터블로 쓰려면.txt" <<TXT
 이 폴더에 빈 파일 'portable.flag'를 만들면 설정·메모가 이 폴더의 data\ 에 저장됩니다(USB 휴대용).
 만들지 않으면 %APPDATA%\LiteSuite 를 씁니다.
-처음에는 lite-hub$EXT 를 실행해 [공용 엔진]에서 PDFium을 설치하고, [연결·우클릭]에서 확장자와 우클릭 메뉴를 등록하세요.
+처음에는 lite-hub$EXT 를 실행해 [공용 엔진]에서 필요한 엔진(PDF: PDFium, 미디어 변환: FFmpeg, 플레이어: libmpv)을 설치하고, [연결·우클릭]에서 확장자와 우클릭 메뉴를 등록하세요.
 TXT
 
 python3 - "$DIST" "$BUNDLE" "$VERSION" "$TARGET" "$EXT" "${MODULES[@]}" <<'PY'

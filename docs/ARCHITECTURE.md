@@ -6,7 +6,7 @@
 - **모듈 = 독립 exe.** 모듈끼리는 서로의 코드를 링크하지 않습니다. 넘겨주는 것은 *파일 경로*뿐입니다.
   공용 코드(`suite-core`, `suite-ui`)는 각 exe에 정적으로 들어갑니다.
 - **허브는 얇게.** 허브가 하는 일은 설치·연결·엔진·바구니·동기화 설정입니다. 허브가 없어도 각 모듈은 혼자 동작합니다.
-- **큰 엔진은 공유.** PDFium과 (2단계) FFmpeg는 `engines/`에 한 번만 받아 둡니다. 여러 모듈이 같이 씁니다.
+- **큰 엔진은 공유.** PDFium, FFmpeg, libmpv는 `engines/`에 한 번만 받아 둡니다. 여러 모듈이 같이 씁니다(10절).
 
 ## 2. 저장소 구성
 
@@ -19,6 +19,10 @@ apps/view           lite-view    loader.rs(백그라운드 디코딩) + ui.rs
 apps/imgopt         lite-imgopt  engine.rs + gui.rs
 apps/pdf            lite-pdf     ops.rs(lopdf, 페이지 작업) + render.rs(PDFium, 그리기만)
 apps/memo           lite-memo    doc.rs(인코딩·충돌) + markdown.rs
+apps/workspace      lite-workspace  문서·달력·마인드맵·가계부(평문 파일)
+apps/hwp            lite-hwp     hwp5.rs(OLE)·hwpx.rs(zip/XML) → model.rs → layout.rs(쪽 나누기) → 화면(gui.rs)·pdfout.rs
+apps/media          lite-media   ff.rs(ffprobe·인자 만들기·진행률) + gui.rs
+apps/player         lite-player  mpv.rs(libmpv 동적 로드·렌더 API) + gui.rs   ※ 별도 cargo 작업 공간
 scripts/package.sh  번들과 패키지 원본 만들기
 ```
 
@@ -35,7 +39,8 @@ scripts/package.sh  번들과 패키지 원본 만들기
 | `presets/<모듈>/<이름>.json` | ✅ presets | 압축·이미지 최적화 프리셋 등 |
 | `workspace/` (위치 바꿀 수 있음) | ✅ workspace | 메모(.md/.txt). 2단계 워크스페이스와 같은 폴더를 씁니다 |
 | `local/` | ❌ | `sync.json`(원격 경로·기기 이름), `sync-state/`(3-way 기준), `locks/`, `assoc.json`, `workspace.json` |
-| `engines/<id>/` | ❌ | pdfium.dll + LICENSE.txt 등 |
+| `engines/<id>/` | ❌ | pdfium.dll, ffmpeg.exe·ffprobe.exe, libmpv-2.dll + LICENSE.txt |
+| `local/player/watch_later/` | ❌ | 플레이어 이어 보기 위치 |
 | `modules/<id>/` | ❌ | 허브가 설치한 모듈 exe |
 | `collect/` | ❌ | 여러 파일 우클릭 모으기용 임시 목록 |
 | `trash/` | ❌ | 동기화로 지워지거나 밀려난 파일의 사본 |
@@ -117,18 +122,47 @@ packages/index.json
   편집은 lopdf, 그리기는 PDFium(동적 로드)으로 합니다. 그래서 PDFium이 없어도 편집은 됩니다.
 - **압축:** RAR은 풀기만 됩니다(라이선스 때문). ZIP 암호는 AES-256입니다. 7Z는 헤더까지 암호화합니다.
 - **이미지 최적화:** JPEG가 아닌 출력에서 원본보다 커지면 원본을 유지하는 옵션(`keep_if_larger`)이 있습니다.
+- **HWP:** 보기, 찾기, 텍스트 복사, PDF·PNG·TXT 내보내기만 합니다. 편집은 하지 않습니다.
+  자체 배치 엔진(pt 단위)이 쪽을 나누고, 같은 배치를 화면과 PDF가 함께 씁니다. 그래서 화면과 PDF의 줄바꿈이 같습니다.
+  PDF에는 시스템 글꼴을 부분 내장(CID, ToUnicode 포함)하므로 내보낸 PDF에서 글자 검색·복사가 됩니다.
+  글상자·도형·수식·차트는 그리지 않고 경고로 알립니다.
+- **미디어 변환:** 변환, 무손실 자르기(키프레임 기준)·이어붙이기(concat, 형식이 같을 때만), 음량 평준화(loudnorm),
+  잡음 제거(afftdn·hqdn3d), 오디오 추출만 합니다. 타임라인 편집은 하지 않습니다.
+  출력은 `<이름>.작업중.<확장자>`에 쓰고 끝나면 이름을 바꾸므로, 취소하거나 실패해도 반쯤 된 파일이 남지 않습니다.
+- **플레이어:** 재생, 재생 목록, 자막(불러오기·선택·싱크), 소리 트랙, 구간 반복, 배속, 프레임 이동, 장면 저장, 이어 보기.
+  스트리밍·라이브러리 관리·필터 편집은 하지 않습니다.
 
 ## 9. 다음 단계
 
 | 단계 | 모듈 | 준비된 것 |
 |---|---|---|
 | 1단계 남은 것 | PDF 주석·서명·형광펜 | PDFium 로드·렌더링, 페이지 뷰 |
-| 2단계 | 워크스페이스(문서·달력·마인드맵·가계부 보기) | workspace 폴더, 동기화(충돌 사본), 메모와 같은 폴더 |
-| 2단계 | HWP/HWPX 뷰어 | 카탈로그, 보내기 메뉴, PDF 내보내기 경로(lite-pdf) |
-| 2단계 | 미디어 플레이어·변환(무손실 자르기·이어붙이기, 노멀라이즈, 노이즈 제거, 오디오 추출) | 엔진 정의 `ffmpeg`(PATH에서도 찾음) |
-| 3단계 | 캡처+OCR, 중복 찾기·일괄 이름 바꾸기 | 카탈로그, handoff, 바구니 |
+| 3단계 | 캡처+OCR | 카탈로그, handoff, 바구니, 이미지 최적화·PDF로 보내기 |
+| 3단계 | 중복 찾기·일괄 이름 바꾸기 | 카탈로그, blake3, 자연 정렬(`fsutil::natural_cmp`) |
+
+2단계(워크스페이스, HWP 뷰어, 미디어 변환, 미디어 플레이어)는 끝났습니다.
 
 새 모듈을 추가하는 절차:
 1. `apps/<id>`를 만들고 `suite_core::handoff::LaunchArgs::from_env()`로 입력을 받습니다.
 2. `catalog.rs`에서 `implemented: true`로 바꾸고 우클릭 동사를 적습니다.
 3. `package.sh`의 `MODULES`에 추가합니다.
+
+## 10. 공용 엔진
+
+`suite_core::engines`에 엔진마다 받는 곳·필요한 파일·라이선스를 적고, 허브가 내려받아 풉니다(tgz, zip, 7z).
+GitHub 릴리스는 `releases/latest` API로 이름 앞뒤가 맞는 파일을 고릅니다. 받은 파일은 `engines/<id>/.download.tmp`에 쓰고,
+필요한 파일만 꺼내 임시 이름으로 쓴 뒤 바꿔 넣습니다(쓰는 중인 엔진이 깨지지 않게).
+
+| id | 파일 | 찾는 순서 |
+|---|---|---|
+| `pdfium` | pdfium.dll / libpdfium.so | engines → exe 폴더 |
+| `ffmpeg` | ffmpeg(.exe), ffprobe(.exe) | engines → exe 폴더 → PATH |
+| `mpv` | libmpv-2.dll / libmpv.so.2 | engines → exe 폴더 → 시스템 라이브러리 폴더 |
+
+- 모듈은 엔진을 **실행하거나(FFmpeg) 동적 로드(PDFium, libmpv)** 할 뿐 링크하지 않습니다. 엔진이 없으면 해당 기능만 꺼지고,
+  화면에 "허브에서 설치" 버튼이 나옵니다.
+- FFmpeg는 Windows에서 `CREATE_NO_WINDOW`로 실행해 콘솔 창이 뜨지 않게 하고, `-progress pipe:1`로 진행률을 읽습니다.
+- 플레이어는 libmpv 렌더 API(OpenGL)로 우리 FBO 텍스처에 그리게 하고, egui가 그 텍스처를 화면에 놓습니다.
+  그래서 플레이어만 eframe의 glow 렌더러를 씁니다. glow 기능을 켜면 `App::on_exit` 같은 eframe API가 바뀌고
+  cargo 기능 통합 때문에 같은 작업 공간의 다른 모듈까지 바뀌므로, `apps/player`는 루트 작업 공간에서 빼고 따로 빌드합니다.
+  결과물은 `--target-dir target`으로 같은 폴더에 모읍니다.

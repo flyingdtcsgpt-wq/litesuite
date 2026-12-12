@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/suite-core", "crates/suite-ui", "apps/*"]
+# 플레이어는 OpenGL(glow) 렌더러를 켜야 해서 따로 빌드한다(기능 통합으로 다른 모듈이 바뀌지 않게).
+exclude = ["apps/player"]
 
 [workspace.package]
 version = "0.1.0"

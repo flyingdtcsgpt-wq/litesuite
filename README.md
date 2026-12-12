@@ -6,31 +6,50 @@
 
 Rust와 egui로 만들었습니다. exe 하나가 10~12MB(zip으로 4~5MB) 정도이고, 설치 없이 폴더째 복사해서 씁니다.
 
-## 1단계 구현 현황
+## 구현 현황 (1·2단계)
 
 | 모듈 | exe | 상태 | 주요 기능 |
 |---|---|---|---|
-| 허브 | `lite-hub` | ✅ | 모듈 설치·삭제·업데이트, 확장자 연결과 우클릭 메뉴, 공용 엔진(PDFium) 내려받기, 작업 바구니, 동기화 설정 |
+| 허브 | `lite-hub` | ✅ | 모듈 설치·삭제·업데이트, 확장자 연결과 우클릭 메뉴, 공용 엔진(PDFium·FFmpeg·libmpv) 내려받기, 작업 바구니, 동기화 설정 |
 | 압축 | `lite-zip` | ✅ | ZIP/7Z/TAR/TGZ 만들기·풀기, RAR 풀기, AES-256 암호, 압축 안 미리보기(텍스트·이미지), 한글(CP949) 파일 이름, 여러 파일 우클릭을 한 번에 처리 |
 | 이미지 뷰어 | `lite-view` | ✅ | 폴더 넘겨보기, 이웃 이미지 미리 불러오기, EXIF, 회전·자르기 후 저장, 전체 화면, 다른 모듈로 보내기 |
 | 이미지 최적화 | `lite-imgopt` | ✅ | WebP/JPG/PNG 변환, 크기 줄이기, 압축, 워터마크, 메타데이터 제거, 프리셋, 병렬 처리 |
 | PDF 도구 | `lite-pdf` | ✅ (주석 제외) | 합치기·나누기·순서 바꾸기·회전·삭제, 이미지→PDF, 이미지 추출, 썸네일, 보기, 암호 PDF 열기 |
 | 메모 | `lite-memo` | ✅ | 텍스트·마크다운, 스크래치패드, 미리보기, 자동 저장, 디스크 변경 감지와 충돌 처리, 열고 닫을 때 동기화 |
+| 워크스페이스 | `lite-workspace` | ✅ 2단계 | 문서(위키 링크·할 일)·달력(일정·반복·일기)·마인드맵·가계부. 메모와 같은 폴더의 평문 파일, 워크스페이스 동기화 |
+| HWP 뷰어 | `lite-hwp` | ✅ 2단계 | HWP(5.x)·HWPX 보기(표·병합·배경·각주·그림), 찾기, 텍스트 복사, PDF(글꼴 내장)·PNG·TXT로 내보내기. 편집 없음 |
+| 미디어 변환 | `lite-media` | ✅ 2단계 | MP4(H.264/H.265)·WebM·GIF·MP3·M4A·Opus·FLAC·WAV 변환, 무손실 자르기·이어붙이기, 음량 평준화, 잡음 제거, 오디오 추출 (FFmpeg) |
+| 미디어 플레이어 | `lite-player` | ✅ 2단계 | 영상·음악 재생, 재생 목록, 자막 불러오기·싱크, 구간 반복(A-B), 배속, 프레임 이동, 장면 저장, 이어 보기 (libmpv) |
 
-2단계(통합 워크스페이스, HWP 뷰어, 미디어 플레이어, 미디어 변환)와 3단계(캡처+OCR, 중복 찾기·일괄 이름 바꾸기)는
-카탈로그에만 등록되어 있습니다. 허브에서는 "준비 중"으로 보입니다. PDF 주석·서명·형광펜도 아직 만들지 않았습니다.
+3단계(캡처+OCR, 중복 찾기·일괄 이름 바꾸기)는 카탈로그에만 등록되어 있고, 허브에서는 "준비 중"으로 보입니다.
+PDF 주석·서명·형광펜도 아직 만들지 않았습니다.
+
+### 공용 엔진
+
+무거운 엔진은 exe에 넣지 않고, 허브의 **공용 엔진** 탭에서 한 번 받아 여러 모듈이 같이 씁니다(`<데이터>\engines\<id>\`).
+
+| 엔진 | 쓰는 모듈 | 받는 곳 (Windows) | 크기 |
+|---|---|---|---|
+| PDFium | PDF 도구(미리보기), HWP 뷰어(PNG 내보내기) | bblanchon/pdfium-binaries | 약 5MB |
+| FFmpeg | 미디어 변환 | BtbN/FFmpeg-Builds (GPL) | 약 200MB(압축) |
+| libmpv | 미디어 플레이어 | shinchiro/mpv-winbuild-cmake | 약 30MB(압축) |
+
+Linux·macOS에서는 FFmpeg와 libmpv를 시스템 패키지(예: `apt install ffmpeg libmpv2`)로 설치하면 그대로 찾아 씁니다.
+exe 옆에 `ffmpeg.exe`나 `libmpv-2.dll`을 직접 두어도 됩니다.
 
 ## 빠른 시작 (Windows)
 
 1. `LiteSuite-<버전>-win64.zip`을 아무 폴더에 풉니다.
    USB 같은 곳에서 휴대용으로 쓰려면 같은 폴더에 빈 `portable.flag` 파일을 만듭니다.
 2. `lite-hub.exe`를 실행합니다.
-   - **공용 엔진** 탭에서 PDFium을 설치합니다. PDF 미리보기와 썸네일에 씁니다(약 5MB, GitHub에서 받음).
-     PDF 합치기·나누기 같은 페이지 작업은 PDFium 없이도 됩니다.
+   - **공용 엔진** 탭에서 필요한 엔진을 설치합니다(모두 GitHub에서 받음).
+     PDFium은 PDF 미리보기·썸네일과 HWP→PNG에, FFmpeg는 미디어 변환에, libmpv는 플레이어에 씁니다.
+     PDF 합치기·나누기, HWP 보기·PDF 내보내기는 엔진 없이도 됩니다.
    - **연결·우클릭** 탭에서 확장자 연결과 탐색기 우클릭 메뉴를 켭니다. 관리자 권한이 필요 없습니다(HKCU에 기록).
      Windows 10/11은 프로그램이 기본 앱을 직접 바꾸지 못하게 막습니다. 그래서 허브는 "기본 앱 설정 열기" 버튼만 제공합니다.
    - **동기화** 탭에서 클라우드 폴더를 지정합니다(예: OneDrive나 Dropbox 안의 `LiteSuite` 폴더).
-3. 탐색기에서 파일을 여러 개 고르고 우클릭 → **LiteSuite: 압축하기**, **여기에 풀기**, **PDF로 합치기**, **이미지 최적화**를 씁니다.
+3. 탐색기에서 파일을 여러 개 고르고 우클릭 → **LiteSuite: 압축하기**, **여기에 풀기**, **PDF로 합치기**, **이미지 최적화**,
+   **미디어 변환**, **플레이어로 재생**을 씁니다.
 
 ### 예시 흐름
 
@@ -42,11 +61,13 @@ Rust와 egui로 만들었습니다. exe 하나가 10~12MB(zip으로 4~5MB) 정�
 - `lite-pdf`: 순서를 정리하고 저장한 뒤 [보내기 ▸ 압축하기]
 - `lite-zip`: 7Z와 암호를 고르고 [압축]
 
+HWP 문서는 `lite-hwp`에서 [내보내기 ▸ PDF 도구에서 열기]로 바로 PDF 도구에 넘길 수 있습니다.
+
 중간에 아무 창에서나 **바구니에 담기**를 하면, 허브의 작업 바구니에 파일을 모아 두었다가 한꺼번에 보낼 수 있습니다.
 
 ## 명령줄
 
-모든 모듈은 GUI 없이도 쓸 수 있습니다(콘솔에서 실행하면 출력이 보입니다).
+파일 도구는 GUI 없이도 쓸 수 있습니다(콘솔에서 실행하면 출력이 보입니다).
 
 ```
 lite-zip a -o 결과.7z -p 암호 -l 9 폴더 파일들...
@@ -58,8 +79,12 @@ lite-pdf img2pdf *.jpg -o 앨범.pdf
 lite-pdf split 문서.pdf --ranges "1-3,5,8-" -o 출력폴더
 lite-pdf rotate 문서.pdf 90 --pages 2-4
 lite-pdf images 문서.pdf -o 이미지폴더
+lite-hwp --to-pdf 결과.pdf 문서.hwp
+lite-hwp --to-txt - 문서.hwpx
+lite-hwp --to-png 출력폴더 문서.hwp 150
+lite-player 영상.mp4 자막.srt
 lite-hub sync [--scope settings|presets|workspace]
-lite-hub engine install pdfium
+lite-hub engine install pdfium|ffmpeg|mpv
 lite-hub module install imgopt --from \\서버\packages
 lite-hub assoc export 연결.reg
 lite-hub basket add 파일...
@@ -75,6 +100,12 @@ cargo test --workspace
 
 ```bash
 cargo build --release
+```
+
+플레이어는 OpenGL(glow) 렌더러를 쓰기 때문에 별도 작업 공간입니다(기능이 섞여 다른 모듈의 eframe API가 바뀌지 않도록).
+
+```bash
+cargo build --release --manifest-path apps/player/Cargo.toml --target-dir target
 ```
 
 ```bash
@@ -93,4 +124,6 @@ Linux에서 Windows용으로 크로스 빌드하려면 `mingw-w64`와 `rustup ta
 ## 라이선스 메모
 
 - PDFium은 BSD-3 라이선스입니다. 허브가 내려받을 때 `LICENSE.txt`를 함께 저장합니다.
+- FFmpeg(BtbN GPL 빌드)와 libmpv는 별도 프로그램으로 내려받아 실행·동적 로드만 합니다. LiteSuite에 포함되지 않습니다.
+- HWP 뷰어는 한컴의 공개 문서 형식(HWP 5.0, OWPML) 설명을 바탕으로 새로 만들었습니다. 내보낸 PDF에는 시스템 글꼴(맑은 고딕 등)의 쓰인 글자만 내장됩니다.
 - RAR 풀기는 unrar 소스(RARLAB 라이선스: 풀기만 허용)를 씁니다. RAR로 압축하는 기능은 없습니다.

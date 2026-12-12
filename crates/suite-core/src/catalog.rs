@@ -108,10 +108,11 @@ pub const MODULES: &[ModuleDef] = &[
         sync: SyncPolicy::None, open_exts: &["hwp", "hwpx"], verbs: &[],
     },
     ModuleDef {
-        id: "player", exe: "lite-player", name: "미디어 플레이어", area: Area::ViewArchive, phase: 2, implemented: false,
+        id: "player", exe: "lite-player", name: "미디어 플레이어", area: Area::ViewArchive, phase: 2, implemented: true,
         replaces: "곰플레이어",
-        summary: "영상·음원 재생, 자막 싱크, 구간 반복, 프레임 캡처 (libmpv/FFmpeg 공용 엔진)",
-        sync: SyncPolicy::SettingsOnly, open_exts: &[], verbs: &[],
+        summary: "영상·음악 재생, 재생 목록, 자막 불러오기·싱크, 구간 반복, 배속, 장면 저장, 이어 보기 (libmpv 엔진)",
+        sync: SyncPolicy::SettingsOnly, open_exts: MEDIA_EXTS,
+        verbs: &[ShellVerb { key: "LiteSuite.Player", label: "LiteSuite: 플레이어로 재생", args: "--collect gui", exts: MEDIA_EXTS }],
     },
     ModuleDef {
         id: "imgopt", exe: "lite-imgopt", name: "이미지 변환·최적화", area: Area::Convert, phase: 1, implemented: true,
