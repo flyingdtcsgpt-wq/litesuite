@@ -2531,8 +2531,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
- "encoding_rs",
- "pulldown-cmark",
  "serde",
  "suite-core",
  "suite-ui",
@@ -2563,6 +2561,18 @@ dependencies = [
  "serde",
  "suite-core",
  "suite-ui",
+]
+
+[[package]]
+name = "lite-workspace"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "suite-core",
+ "suite-ui",
+ "walkdir",
 ]
 
 [[package]]
@@ -4546,6 +4556,7 @@ dependencies = [
  "blake3",
  "chrono",
  "dirs",
+ "encoding_rs",
  "serde",
  "serde_json",
  "walkdir",
@@ -4559,6 +4570,7 @@ dependencies = [
  "anyhow",
  "eframe",
  "egui",
+ "pulldown-cmark",
  "rfd",
  "suite-core",
 ]

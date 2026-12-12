@@ -11,6 +11,8 @@ use suite_core::{basket::Basket, handoff, registry};
 pub use eframe;
 pub use egui;
 
+pub mod markdown;
+
 /// 시스템에서 한글 글꼴을 찾아 egui 기본 글꼴 뒤에 대체 글꼴로 등록한다.
 pub fn setup_fonts(ctx: &egui::Context) {
     let candidates: &[(&str, u32)] = &[

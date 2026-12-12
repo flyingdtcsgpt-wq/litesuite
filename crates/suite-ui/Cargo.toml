@@ -8,6 +8,7 @@ suite-core.workspace = true
 eframe.workspace = true
 egui.workspace = true
 anyhow.workspace = true
+pulldown-cmark.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 rfd.workspace = true

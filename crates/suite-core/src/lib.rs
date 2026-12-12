@@ -21,6 +21,7 @@ pub mod paths;
 pub mod registry;
 pub mod settings;
 pub mod sync;
+pub mod textdoc;
 
 pub use paths::SuitePaths;
 

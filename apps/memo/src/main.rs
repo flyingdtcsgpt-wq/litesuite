@@ -7,10 +7,8 @@
 //! 단축키: Ctrl+N 새 메모, Ctrl+S 저장, Ctrl+E 미리보기, Ctrl+F 찾기, Ctrl+P 메모 검색,
 //! Ctrl+휠·Ctrl+=/- 글자 크기.
 
-mod doc;
-mod markdown;
-
-use doc::Doc;
+use suite_core::textdoc::{self as doc, Doc};
+use suite_ui::markdown;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

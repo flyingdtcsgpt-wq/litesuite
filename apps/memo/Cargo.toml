@@ -11,5 +11,3 @@ anyhow.workspace = true
 serde.workspace = true
 chrono.workspace = true
 walkdir.workspace = true
-pulldown-cmark.workspace = true
-encoding_rs = "0.8"

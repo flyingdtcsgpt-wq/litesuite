@@ -17,7 +17,7 @@ case "$TARGET" in
   *apple*)   EXT="";     PLAT="macos" ;;
   *)         EXT="";     PLAT="linux64" ;;
 esac
-MODULES=(hub zip view imgopt pdf memo)
+MODULES=(hub zip view imgopt pdf memo workspace)
 
 cargo build --release --target "$TARGET"
 

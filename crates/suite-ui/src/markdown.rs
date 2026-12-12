@@ -1,7 +1,7 @@
 //! 가벼운 마크다운 미리보기(pulldown-cmark → egui 위젯).
 
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use suite_ui::egui::{self, RichText};
+use egui::{self, RichText};
 
 #[derive(Default)]
 struct Style {
@@ -15,6 +15,33 @@ struct Style {
 }
 
 pub fn show(ui: &mut egui::Ui, text: &str, base_size: f32) {
+    let _ = show_links(ui, text, base_size);
+}
+
+/// `[[문서 이름]]` 위키 링크를 `wiki:` 링크로 바꾼다.
+pub fn wiki_to_links(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("[[") {
+        let Some(j) = rest[i + 2..].find("]]") else { break };
+        let name = &rest[i + 2..i + 2 + j];
+        out.push_str(&rest[..i]);
+        if name.contains('\n') || name.is_empty() {
+            out.push_str(&rest[i..i + 4 + j]);
+        } else {
+            out.push_str(&format!("[{name}](<wiki:{name}>)"));
+        }
+        rest = &rest[i + 4 + j..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 미리보기를 그리고, 웹 주소가 아닌 링크(`wiki:이름`, 상대 경로)를 누르면 그 주소를 돌려준다.
+pub fn show_links(ui: &mut egui::Ui, text: &str, base_size: f32) -> Option<String> {
+    let clicked: std::cell::RefCell<Option<String>> = Default::default();
+    let text = wiki_to_links(text);
+    let text = text.as_str();
     let parser = Parser::new_ext(text, Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES);
     let mut st = Style::default();
     let mut line: Vec<(String, Style)> = vec![];
@@ -49,7 +76,12 @@ pub fn show(ui: &mut egui::Ui, text: &str, base_size: f32) {
                 if s.strike { rt = rt.strikethrough(); }
                 if s.code { rt = rt.code(); }
                 match &s.link {
-                    Some(url) => { ui.hyperlink_to(rt, url); }
+                    Some(url) if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") => { ui.hyperlink_to(rt, url); }
+                    Some(url) => {
+                        if ui.link(rt).on_hover_text(url.trim_start_matches("wiki:")).clicked() {
+                            *clicked.borrow_mut() = Some(url.clone());
+                        }
+                    }
                     None => { ui.label(rt); }
                 }
             }
@@ -116,4 +148,5 @@ pub fn show(ui: &mut egui::Ui, text: &str, base_size: f32) {
         }
     }
     flush(ui, &mut line, &mut pending_prefix, st.quote);
+    clicked.into_inner()
 }

@@ -1,0 +1,13 @@
+[package]
+name = "lite-workspace"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 통합 로컬 워크스페이스 (문서·달력·마인드맵·가계부)"
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+chrono.workspace = true
+walkdir.workspace = true

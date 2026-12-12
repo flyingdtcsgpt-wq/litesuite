@@ -82,7 +82,7 @@ impl Doc {
 
     pub fn save(&mut self) -> Result<()> {
         let bytes = encode(&self.text, self.encoding, self.crlf);
-        suite_core::fsutil::atomic_write(&self.path, &bytes)?;
+        crate::fsutil::atomic_write(&self.path, &bytes)?;
         self.disk_hash = hash_bytes(&bytes);
         self.saved_hash = hash_str(&self.text);
         Ok(())
@@ -92,8 +92,8 @@ impl Doc {
     pub fn save_copy_and_reload(&mut self) -> Result<PathBuf> {
         let stem = self.path.file_stem().unwrap_or_default().to_string_lossy();
         let ext = self.path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-        let copy = suite_core::fsutil::unique_path(&self.path.with_file_name(format!("{stem} (내 사본){ext}")));
-        suite_core::fsutil::atomic_write(&copy, &encode(&self.text, self.encoding, self.crlf))?;
+        let copy = crate::fsutil::unique_path(&self.path.with_file_name(format!("{stem} (내 사본){ext}")));
+        crate::fsutil::atomic_write(&copy, &encode(&self.text, self.encoding, self.crlf))?;
         *self = Doc::open(&self.path)?;
         Ok(copy)
     }

@@ -140,9 +140,9 @@ pub const MODULES: &[ModuleDef] = &[
         sync: SyncPolicy::Workspace, open_exts: &["md", "txt"], verbs: &[],
     },
     ModuleDef {
-        id: "workspace", exe: "lite-workspace", name: "통합 로컬 워크스페이스", area: Area::Knowledge, phase: 2, implemented: false,
+        id: "workspace", exe: "lite-workspace", name: "통합 로컬 워크스페이스", area: Area::Knowledge, phase: 2, implemented: true,
         replaces: "노션·다이어리·투두·마인드맵·가계부",
-        summary: "문서/캘린더/마인드맵/표 뷰 — 메모장과 같은 폴더 사용",
+        summary: "문서(위키 링크·할 일)·달력(일정·반복·일기)·마인드맵·가계부 — 메모장과 같은 폴더, 평문 파일",
         sync: SyncPolicy::Workspace, open_exts: &[], verbs: &[],
     },
 ];
