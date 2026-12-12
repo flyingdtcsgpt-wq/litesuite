@@ -1,0 +1,21 @@
+[package]
+name = "lite-hwp"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 한글(HWP/HWPX) 뷰어"
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+flate2.workspace = true
+zip.workspace = true
+lopdf.workspace = true
+image.workspace = true
+pdfium-render.workspace = true
+cfb = "0.17"
+quick-xml = "0.41"
+ttf-parser = "0.25"
+subsetter = { version = "0.2", default-features = false }
+aes = "0.8"

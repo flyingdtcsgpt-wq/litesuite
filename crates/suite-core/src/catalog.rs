@@ -97,9 +97,9 @@ pub const MODULES: &[ModuleDef] = &[
         ],
     },
     ModuleDef {
-        id: "hwp", exe: "lite-hwp", name: "한글(HWP/HWPX) 뷰어", area: Area::ViewArchive, phase: 2, implemented: false,
+        id: "hwp", exe: "lite-hwp", name: "한글(HWP/HWPX) 뷰어", area: Area::ViewArchive, phase: 2, implemented: true,
         replaces: "한컴 뷰어",
-        summary: "HWPX 우선, HWP 열람·텍스트 복사·PDF 변환",
+        summary: "HWP·HWPX 보기, 찾기, 텍스트 복사, PDF·PNG·TXT로 내보내기 (편집 없음)",
         sync: SyncPolicy::None, open_exts: &["hwp", "hwpx"], verbs: &[],
     },
     ModuleDef {

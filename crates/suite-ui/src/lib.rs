@@ -15,6 +15,11 @@ pub mod markdown;
 
 /// 시스템에서 한글 글꼴을 찾아 egui 기본 글꼴 뒤에 대체 글꼴로 등록한다.
 pub fn setup_fonts(ctx: &egui::Context) {
+    ctx.set_fonts(font_definitions());
+}
+
+/// 기본 글꼴 + 시스템 한글 글꼴("korean") 정의. 모듈이 글꼴을 더 얹을 때 쓴다.
+pub fn font_definitions() -> egui::FontDefinitions {
     let candidates: &[(&str, u32)] = &[
         (r"C:\Windows\Fonts\malgun.ttf", 0),
         (r"C:\Windows\Fonts\gulim.ttc", 0),
@@ -36,7 +41,7 @@ pub fn setup_fonts(ctx: &egui::Context) {
             break;
         }
     }
-    ctx.set_fonts(fonts);
+    fonts
 }
 
 /// 모든 모듈 공통 초기화(글꼴, 약간 큰 글자).
