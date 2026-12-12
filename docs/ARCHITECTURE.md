@@ -1,0 +1,134 @@
+# LiteSuite 설계 문서
+
+## 1. 원칙
+
+- **상주 없음.** 트레이, 서비스, 파일 감시가 없습니다. 모든 작업은 사용자가 창을 열었거나 우클릭했을 때만 일어납니다.
+- **모듈 = 독립 exe.** 모듈끼리는 서로의 코드를 링크하지 않습니다. 넘겨주는 것은 *파일 경로*뿐입니다.
+  공용 코드(`suite-core`, `suite-ui`)는 각 exe에 정적으로 들어갑니다.
+- **허브는 얇게.** 허브가 하는 일은 설치·연결·엔진·바구니·동기화 설정입니다. 허브가 없어도 각 모듈은 혼자 동작합니다.
+- **큰 엔진은 공유.** PDFium과 (2단계) FFmpeg는 `engines/`에 한 번만 받아 둡니다. 여러 모듈이 같이 씁니다.
+
+## 2. 저장소 구성
+
+```
+crates/suite-core   경로·설정·카탈로그·바구니·handoff·동기화·엔진 위치 (GUI 없음, 테스트 포함)
+crates/suite-ui     egui 공통: 한글 글꼴, 파일 대화상자, 끌어놓기, "보내기" 메뉴, 토스트
+apps/hub            lite-hub
+apps/zip            lite-zip     archive.rs(엔진) + gui.rs + main.rs(CLI)
+apps/view           lite-view    loader.rs(백그라운드 디코딩) + ui.rs
+apps/imgopt         lite-imgopt  engine.rs + gui.rs
+apps/pdf            lite-pdf     ops.rs(lopdf, 페이지 작업) + render.rs(PDFium, 그리기만)
+apps/memo           lite-memo    doc.rs(인코딩·충돌) + markdown.rs
+scripts/package.sh  번들과 패키지 원본 만들기
+```
+
+## 3. 데이터 위치
+
+루트는 다음 순서로 정합니다.
+1. 환경 변수 `LITESUITE_HOME`
+2. exe 옆에 `portable.flag`가 있으면 `exe폴더\data`
+3. 그 외에는 `%APPDATA%\LiteSuite`
+
+| 경로 | 동기화 | 내용 |
+|---|---|---|
+| `config/<모듈>.json` | ✅ settings | 모듈별 설정. `modules.json`(설치 목록), `hub.json` 포함 |
+| `presets/<모듈>/<이름>.json` | ✅ presets | 압축·이미지 최적화 프리셋 등 |
+| `workspace/` (위치 바꿀 수 있음) | ✅ workspace | 메모(.md/.txt). 2단계 워크스페이스와 같은 폴더를 씁니다 |
+| `local/` | ❌ | `sync.json`(원격 경로·기기 이름), `sync-state/`(3-way 기준), `locks/`, `assoc.json`, `workspace.json` |
+| `engines/<id>/` | ❌ | pdfium.dll + LICENSE.txt 등 |
+| `modules/<id>/` | ❌ | 허브가 설치한 모듈 exe |
+| `collect/` | ❌ | 여러 파일 우클릭 모으기용 임시 목록 |
+| `trash/` | ❌ | 동기화로 지워지거나 밀려난 파일의 사본 |
+| `basket.json` | ❌ | 작업 바구니 |
+
+## 4. 모듈 사이 규약 (handoff)
+
+모든 모듈은 같은 명령줄 형식을 받습니다.
+
+```
+lite-<id> [하위명령] [파일...] [--basket] [--from <보낸 모듈 id>] [--collect <동작> <파일>]
+```
+
+- **파일 넘기기:** `lite-pdf img2pdf a.jpg b.jpg --from view`처럼 넘깁니다.
+  각 모듈의 "보내기" 메뉴(`suite_ui::send_to_menu`)가 대상 exe를 찾아 분리 실행(detached)합니다.
+  exe는 `modules/<id>/`를 먼저 찾고, 없으면 같은 폴더에서 찾습니다.
+- **`--basket`:** 바구니에 담긴 파일 전부를 입력으로 씁니다.
+- **`--collect`:** 탐색기는 여러 파일을 우클릭하면 파일마다 프로세스를 하나씩 띄웁니다(`MultiSelectModel=Player`여도 경우에 따라 그렇습니다).
+  그래서 각 프로세스는 `collect/<동작>.list`에 자기 경로를 덧붙이고 리더 잠금을 시도합니다.
+  잠금을 얻은 하나만 목록이 350ms 동안 변하지 않을 때까지 기다린 뒤, 전체 목록으로 작업합니다. 나머지는 바로 끝납니다.
+  (테스트 `collect_gathers_all_into_one_leader`: 스레드 6개 → 리더 1개, 파일 6개)
+
+### 작업 바구니 `basket.json`
+
+```json
+{ "version": 1, "items": [ { "path": "C:\\a.jpg", "added_at": 1765000000, "source": "view" } ] }
+```
+
+모든 쓰기는 `local/locks/basket.lock`(30초 지나면 무효)을 잡은 상태에서 임시 파일에 쓴 뒤 rename으로 바꿉니다.
+
+## 5. 동기화
+
+- **대상:** 범위(scope)는 `settings`(config/), `presets`, `workspace` 세 가지입니다.
+  큰 파일(기본 20MB 초과)과 차단 확장자(동영상, 압축 파일 등)는 건너뜁니다.
+- **방식:** 로컬 폴더와 원격 폴더(클라우드 동기화 폴더나 NAS)를 3-way로 비교합니다.
+  기준은 지난번 동기화 때의 파일별 blake3 해시이고, `local/sync-state/<기기>-<범위>.json`에 둡니다.
+  | 로컬 | 원격 | 결과 |
+  |---|---|---|
+  | 바뀜 | 그대로 | push |
+  | 그대로 | 바뀜 | pull |
+  | 지움 | 그대로 | 원격 삭제 (원격 `.sync/trash/`에 보관) |
+  | 그대로 | 지움 | 로컬 삭제 (`trash/`에 보관) |
+  | 바뀜 | 바뀜 | **충돌** |
+- **충돌 처리:**
+  - `workspace`: 둘 다 남깁니다. 로컬 쪽을 `이름 (충돌 사본 <기기> <날짜>).md`로 바꾸고 원격 쪽을 가져옵니다.
+  - `settings`/`presets`: 수정 시각이 최신인 쪽이 이깁니다. 진 쪽은 trash로 갑니다.
+- **잠금:** 원격 `.sync/lock.json`(2분 지나면 무효)과 로컬 잠금으로, 두 기기나 두 프로세스가 동시에 돌지 않게 합니다.
+- **언제 도나:**
+  - 메모를 열 때: 스레드에서 돕니다.
+  - 메모를 닫을 때: 분리된 `lite-hub sync --scope workspace --quiet` 프로세스로 돕니다. 창이 바로 닫힙니다.
+  - 허브 [지금 동기화] 버튼이나 `lite-hub sync`로 직접 돌릴 수도 있습니다.
+
+## 6. 패키지 원본과 모듈 설치
+
+```
+packages/index.json
+  { "suite_version": "0.1.0",
+    "modules": [ { "id": "pdf", "version": "0.1.0", "file": "lite-pdf-0.1.0.zip" }, ... ] }
+```
+
+- **설치:** `modules/.<id>.staging`에 풀어 둡니다. 기존 폴더는 옆으로 옮긴 뒤 교체하므로, 모듈이 실행 중이면 실패하고 안내합니다.
+  끝나면 `config/modules.json`에 버전과 출처를 기록합니다.
+- **번들 실행:** exe 폴더에 함께 있는 모듈은 허브가 시작할 때 `source: "bundled"`로 자동 등록합니다.
+- **업데이트:** `index.json`의 버전이 설치된 버전보다 높으면 업데이트 대상으로 표시합니다.
+
+## 7. 확장자 연결과 우클릭 메뉴 (Windows)
+
+`HKCU\Software\Classes`에만 씁니다(관리자 권한 불필요).
+
+- ProgID `LiteSuite.<id>`(열기 명령과 아이콘)를 만들고, `.<ext>\OpenWithProgids`에 등록합니다.
+- 우클릭 동사는 `SystemFileAssociations\.<ext>\shell\LiteSuite.<동사>`, `*\shell`, `Directory\shell`에 등록합니다.
+  `MultiSelectModel=Player`를 씁니다.
+- 쓴 키는 모두 `local/assoc.json`에 기록해서 [모두 해제]할 때 정확히 지웁니다. 쓴 뒤 `SHChangeNotify`를 호출합니다.
+- `.reg` 내보내기(UTF-16LE)도 지원합니다. 다른 PC에 적용하거나 미리 검토할 때 씁니다.
+
+## 8. 기능 범위 (컷라인)
+
+- **PDF:** 페이지 작업(합치기, 나누기, 순서, 회전, 삭제, 추출)과 이미지↔PDF. 주석·서명·형광펜은 다음 작업입니다.
+  편집은 lopdf, 그리기는 PDFium(동적 로드)으로 합니다. 그래서 PDFium이 없어도 편집은 됩니다.
+- **압축:** RAR은 풀기만 됩니다(라이선스 때문). ZIP 암호는 AES-256입니다. 7Z는 헤더까지 암호화합니다.
+- **이미지 최적화:** JPEG가 아닌 출력에서 원본보다 커지면 원본을 유지하는 옵션(`keep_if_larger`)이 있습니다.
+
+## 9. 다음 단계
+
+| 단계 | 모듈 | 준비된 것 |
+|---|---|---|
+| 1단계 남은 것 | PDF 주석·서명·형광펜 | PDFium 로드·렌더링, 페이지 뷰 |
+| 2단계 | 워크스페이스(문서·달력·마인드맵·가계부 보기) | workspace 폴더, 동기화(충돌 사본), 메모와 같은 폴더 |
+| 2단계 | HWP/HWPX 뷰어 | 카탈로그, 보내기 메뉴, PDF 내보내기 경로(lite-pdf) |
+| 2단계 | 미디어 플레이어·변환(무손실 자르기·이어붙이기, 노멀라이즈, 노이즈 제거, 오디오 추출) | 엔진 정의 `ffmpeg`(PATH에서도 찾음) |
+| 3단계 | 캡처+OCR, 중복 찾기·일괄 이름 바꾸기 | 카탈로그, handoff, 바구니 |
+
+새 모듈을 추가하는 절차:
+1. `apps/<id>`를 만들고 `suite_core::handoff::LaunchArgs::from_env()`로 입력을 받습니다.
+2. `catalog.rs`에서 `implemented: true`로 바꾸고 우클릭 동사를 적습니다.
+3. `package.sh`의 `MODULES`에 추가합니다.

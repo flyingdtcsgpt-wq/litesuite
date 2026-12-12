@@ -1,0 +1,28 @@
+[package]
+name = "lite-zip"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 압축 도구"
+
+[features]
+default = ["rar"]
+rar = ["dep:unrar"]
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+walkdir.workspace = true
+image.workspace = true
+zip.workspace = true
+sevenz-rust2.workspace = true
+flate2.workspace = true
+tar.workspace = true
+encoding_rs = "0.8"
+serde.workspace = true
+egui_extras = { version = "0.38", default-features = false }
+unrar = { version = "0.5", optional = true }
+
+[build-dependencies]
+cc = "1"

@@ -1,0 +1,15 @@
+[package]
+name = "lite-memo"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 초경량 메모장"
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+chrono.workspace = true
+walkdir.workspace = true
+pulldown-cmark.workspace = true
+encoding_rs = "0.8"

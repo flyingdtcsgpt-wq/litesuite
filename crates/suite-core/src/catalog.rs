@@ -1,0 +1,159 @@
+//! 스위트 12개 모듈의 정의. 허브가 설치·확장자 연결·안내에 사용한다.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Area { Core, ViewArchive, Convert, Knowledge }
+
+impl Area {
+    pub fn label(self) -> &'static str {
+        match self {
+            Area::Core => "코어",
+            Area::ViewArchive => "열람·압축",
+            Area::Convert => "변환·가공",
+            Area::Knowledge => "기록·지식",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncPolicy { SettingsOnly, Presets, Workspace, None }
+
+impl SyncPolicy {
+    pub fn label(self) -> &'static str {
+        match self {
+            SyncPolicy::SettingsOnly => "설정만 동기화",
+            SyncPolicy::Presets => "프리셋 동기화",
+            SyncPolicy::Workspace => "열기·닫기·수동 동기화",
+            SyncPolicy::None => "동기화 제외",
+        }
+    }
+}
+
+/// 탐색기 우클릭 메뉴 항목.
+#[derive(Debug, Clone, Copy)]
+pub struct ShellVerb {
+    /// 레지스트리 키 이름(영문).
+    pub key: &'static str,
+    /// 메뉴 표시 이름.
+    pub label: &'static str,
+    /// 모듈에 넘길 인자(`%1` 앞에 붙음).
+    pub args: &'static str,
+    /// 이 확장자들에만 표시. 비어 있으면 모든 파일(*)과 폴더에 표시.
+    pub exts: &'static [&'static str],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ModuleDef {
+    pub id: &'static str,
+    pub exe: &'static str,
+    pub name: &'static str,
+    pub area: Area,
+    /// 구축 단계(1·2·3차).
+    pub phase: u8,
+    /// 이 저장소에 구현되어 있는지.
+    pub implemented: bool,
+    pub replaces: &'static str,
+    pub summary: &'static str,
+    pub sync: SyncPolicy,
+    /// 더블클릭 연결 확장자.
+    pub open_exts: &'static [&'static str],
+    pub verbs: &'static [ShellVerb],
+}
+
+pub const ARCHIVE_EXTS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz"];
+pub const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico"];
+
+pub const MODULES: &[ModuleDef] = &[
+    ModuleDef {
+        id: "hub", exe: "lite-hub", name: "얇은 허브", area: Area::Core, phase: 1, implemented: true,
+        replaces: "-",
+        summary: "모듈 설치·제거·업데이트, 확장자 연결, 공용 엔진 관리, 작업 바구니, 동기화",
+        sync: SyncPolicy::SettingsOnly, open_exts: &[], verbs: &[],
+    },
+    ModuleDef {
+        id: "zip", exe: "lite-zip", name: "압축 도구", area: Area::ViewArchive, phase: 1, implemented: true,
+        replaces: "반디집",
+        summary: "ZIP/7Z/TAR 압축·해제, RAR 해제, 압축 내 미리보기, 암호 압축, 우클릭 메뉴",
+        sync: SyncPolicy::Presets, open_exts: ARCHIVE_EXTS,
+        verbs: &[
+            ShellVerb { key: "LiteSuite.ZipCompress", label: "LiteSuite: ZIP으로 압축", args: "--collect compress", exts: &[] },
+            ShellVerb { key: "LiteSuite.ZipExtractHere", label: "LiteSuite: 여기에 풀기", args: "--collect extract-here", exts: ARCHIVE_EXTS },
+            ShellVerb { key: "LiteSuite.ZipExtractAuto", label: "LiteSuite: 알아서 풀기(폴더 생성)", args: "--collect extract-auto", exts: ARCHIVE_EXTS },
+        ],
+    },
+    ModuleDef {
+        id: "view", exe: "lite-view", name: "이미지 뷰어", area: Area::ViewArchive, phase: 1, implemented: true,
+        replaces: "반디뷰",
+        summary: "빠른 열람, EXIF, 회전·자르기, 최적화/PDF/바구니로 보내기",
+        sync: SyncPolicy::SettingsOnly, open_exts: IMAGE_EXTS, verbs: &[],
+    },
+    ModuleDef {
+        id: "pdf", exe: "lite-pdf", name: "PDF 뷰어·툴킷", area: Area::ViewArchive, phase: 1, implemented: true,
+        replaces: "PDF 뷰어·편집기",
+        summary: "열람(PDFium), 병합·분할·순서 변경·회전·삭제, 이미지→PDF, 이미지 추출",
+        sync: SyncPolicy::SettingsOnly, open_exts: &["pdf"],
+        verbs: &[
+            ShellVerb { key: "LiteSuite.PdfFromImages", label: "LiteSuite: 이미지를 PDF로 묶기", args: "--collect img2pdf", exts: IMAGE_EXTS },
+            ShellVerb { key: "LiteSuite.PdfMerge", label: "LiteSuite: PDF 병합", args: "--collect merge", exts: &["pdf"] },
+        ],
+    },
+    ModuleDef {
+        id: "hwp", exe: "lite-hwp", name: "한글(HWP/HWPX) 뷰어", area: Area::ViewArchive, phase: 2, implemented: false,
+        replaces: "한컴 뷰어",
+        summary: "HWPX 우선, HWP 열람·텍스트 복사·PDF 변환",
+        sync: SyncPolicy::None, open_exts: &["hwp", "hwpx"], verbs: &[],
+    },
+    ModuleDef {
+        id: "player", exe: "lite-player", name: "미디어 플레이어", area: Area::ViewArchive, phase: 2, implemented: false,
+        replaces: "곰플레이어",
+        summary: "영상·음원 재생, 자막 싱크, 구간 반복, 프레임 캡처 (libmpv/FFmpeg 공용 엔진)",
+        sync: SyncPolicy::SettingsOnly, open_exts: &[], verbs: &[],
+    },
+    ModuleDef {
+        id: "imgopt", exe: "lite-imgopt", name: "이미지 변환·최적화", area: Area::Convert, phase: 1, implemented: true,
+        replaces: "이미지 변환기",
+        summary: "WebP/JPG/PNG 일괄 변환, 리사이즈, 용량 압축, 워터마크, 메타데이터 제거",
+        sync: SyncPolicy::Presets, open_exts: &[],
+        verbs: &[ShellVerb { key: "LiteSuite.ImgOpt", label: "LiteSuite: 이미지 최적화", args: "--collect gui", exts: IMAGE_EXTS }],
+    },
+    ModuleDef {
+        id: "media", exe: "lite-media", name: "미디어 변환·빠른 컷편집", area: Area::Convert, phase: 2, implemented: false,
+        replaces: "샤나인코더 등",
+        summary: "포맷·용량 변환, 무손실 자르기·합치기, 오디오 추출, GIF",
+        sync: SyncPolicy::Presets, open_exts: &[], verbs: &[],
+    },
+    ModuleDef {
+        id: "capture", exe: "lite-capture", name: "화면 캡처·OCR", area: Area::Convert, phase: 3, implemented: false,
+        replaces: "알캡처",
+        summary: "영역·창·스크롤 캡처, 모자이크·주석, OCR",
+        sync: SyncPolicy::SettingsOnly, open_exts: &[], verbs: &[],
+    },
+    ModuleDef {
+        id: "dedup", exe: "lite-dedup", name: "중복 파일·일괄 정리기", area: Area::Convert, phase: 3, implemented: false,
+        replaces: "중복 파일 찾기 도구",
+        summary: "중복·유사 이미지, 일괄 이름 변경",
+        sync: SyncPolicy::None, open_exts: &[], verbs: &[],
+    },
+    ModuleDef {
+        id: "memo", exe: "lite-memo", name: "초경량 메모장", area: Area::Knowledge, phase: 1, implemented: true,
+        replaces: "메모장",
+        summary: "즉시 실행 평문·마크다운 편집, 스크래치패드, 워크스페이스 폴더 공유",
+        sync: SyncPolicy::Workspace, open_exts: &["md", "txt"], verbs: &[],
+    },
+    ModuleDef {
+        id: "workspace", exe: "lite-workspace", name: "통합 로컬 워크스페이스", area: Area::Knowledge, phase: 2, implemented: false,
+        replaces: "노션·다이어리·투두·마인드맵·가계부",
+        summary: "문서/캘린더/마인드맵/표 뷰 — 메모장과 같은 폴더 사용",
+        sync: SyncPolicy::Workspace, open_exts: &[], verbs: &[],
+    },
+];
+
+pub fn find(id: &str) -> Option<&'static ModuleDef> {
+    MODULES.iter().find(|m| m.id == id)
+}
+
+impl ModuleDef {
+    /// 플랫폼 확장자가 붙은 실행 파일 이름.
+    pub fn exe_file(&self) -> String {
+        format!("{}{}", self.exe, std::env::consts::EXE_SUFFIX)
+    }
+}

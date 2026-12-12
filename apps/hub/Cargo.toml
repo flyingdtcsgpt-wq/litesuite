@@ -1,0 +1,21 @@
+[package]
+name = "lite-hub"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 얇은 허브"
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+zip.workspace = true
+flate2.workspace = true
+tar.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }

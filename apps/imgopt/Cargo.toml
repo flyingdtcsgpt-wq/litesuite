@@ -1,0 +1,15 @@
+[package]
+name = "lite-imgopt"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 이미지 변환·최적화"
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+image.workspace = true
+rayon.workspace = true
+fast_image_resize.workspace = true
+webp.workspace = true

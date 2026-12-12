@@ -1,0 +1,13 @@
+[package]
+name = "suite-ui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+suite-core.workspace = true
+eframe.workspace = true
+egui.workspace = true
+anyhow.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+rfd.workspace = true

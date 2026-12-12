@@ -1,0 +1,15 @@
+[package]
+name = "lite-pdf"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite PDF 뷰어·툴킷"
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+image.workspace = true
+lopdf.workspace = true
+pdfium-render.workspace = true
+flate2.workspace = true

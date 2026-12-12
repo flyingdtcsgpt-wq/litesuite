@@ -1,0 +1,13 @@
+[package]
+name = "lite-view"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 이미지 뷰어"
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+image.workspace = true
+kamadak-exif.workspace = true

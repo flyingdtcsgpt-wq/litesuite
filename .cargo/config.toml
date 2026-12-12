@@ -1,0 +1,5 @@
+# Linux에서 mingw로 Windows용을 크로스 빌드할 때:
+# unrar 소스가 <PowrProf.h> 처럼 대소문자가 다른 헤더 이름을 쓰므로 소문자 헤더로 이어 주는 심을 둔다.
+# (Windows 네이티브 빌드에서는 영향 없음)
+[env]
+CPLUS_INCLUDE_PATH = { value = "compat/mingw-include", relative = true }
