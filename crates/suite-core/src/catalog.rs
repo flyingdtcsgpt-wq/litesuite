@@ -61,6 +61,11 @@ pub struct ModuleDef {
 
 pub const ARCHIVE_EXTS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz"];
 pub const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico"];
+pub const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "avi", "mov", "wmv", "webm", "flv", "m4v", "ts", "mts", "m2ts", "mpg", "mpeg", "3gp", "ogv"];
+pub const AUDIO_EXTS: &[&str] = &["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "ac3", "mka", "aiff"];
+pub const MEDIA_EXTS: &[&str] = &[
+    "mp4", "mkv", "avi", "mov", "wmv", "webm", "flv", "m4v", "ts", "mts", "m2ts", "mpg", "mpeg", "3gp", "ogv", "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "ac3", "mka", "aiff",
+];
 
 pub const MODULES: &[ModuleDef] = &[
     ModuleDef {
@@ -116,10 +121,11 @@ pub const MODULES: &[ModuleDef] = &[
         verbs: &[ShellVerb { key: "LiteSuite.ImgOpt", label: "LiteSuite: 이미지 최적화", args: "--collect gui", exts: IMAGE_EXTS }],
     },
     ModuleDef {
-        id: "media", exe: "lite-media", name: "미디어 변환·빠른 컷편집", area: Area::Convert, phase: 2, implemented: false,
+        id: "media", exe: "lite-media", name: "미디어 변환·빠른 컷편집", area: Area::Convert, phase: 2, implemented: true,
         replaces: "샤나인코더 등",
-        summary: "포맷·용량 변환, 무손실 자르기·합치기, 오디오 추출, GIF",
-        sync: SyncPolicy::Presets, open_exts: &[], verbs: &[],
+        summary: "포맷·용량 변환, 무손실 자르기·이어붙이기, 음량 평준화·잡음 제거, 오디오 추출, GIF (FFmpeg 엔진)",
+        sync: SyncPolicy::Presets, open_exts: &[],
+        verbs: &[ShellVerb { key: "LiteSuite.Media", label: "LiteSuite: 미디어 변환", args: "--collect gui", exts: MEDIA_EXTS }],
     },
     ModuleDef {
         id: "capture", exe: "lite-capture", name: "화면 캡처·OCR", area: Area::Convert, phase: 3, implemented: false,

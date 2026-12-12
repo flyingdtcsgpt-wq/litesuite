@@ -322,7 +322,7 @@ impl Hub {
                     }
                 }
                 ui.horizontal(|ui| {
-                    if e.download.is_some() {
+                    if e.can_download() {
                         let busy = self.task.is_some();
                         let label = if e.locate().is_some() { "다시 받기" } else { "내려받아 설치" };
                         if ui.add_enabled(!busy, egui::Button::new(label)).clicked() {
@@ -346,7 +346,9 @@ impl Hub {
             });
             ui.add_space(6.0);
         }
-        ui.weak("PDFium: github.com/bblanchon/pdfium-binaries (BSD/Apache-2.0)");
+        for e in engines::ENGINES {
+            ui.weak(format!("{}: {}", e.name, e.credit));
+        }
     }
 
     fn basket_tab(&mut self, ui: &mut egui::Ui) {

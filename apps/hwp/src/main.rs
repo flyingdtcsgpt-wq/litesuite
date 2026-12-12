@@ -83,6 +83,9 @@ fn cli(args: &[String]) -> Option<Result<()>> {
 
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().is_some_and(|a| a.starts_with("--to-") || a == "--dump-records") {
+        suite_core::attach_console();
+    }
     if let Some(r) = cli(&raw) {
         if let Err(e) = r {
             eprintln!("오류: {e:#}");

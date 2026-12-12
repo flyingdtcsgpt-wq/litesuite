@@ -2578,6 +2578,7 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+ "sevenz-rust2",
  "suite-core",
  "suite-ui",
  "tar",
@@ -2619,6 +2620,18 @@ dependencies = [
  "suite-core",
  "suite-ui",
  "webp",
+]
+
+[[package]]
+name = "lite-media"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "serde",
+ "serde_json",
+ "suite-core",
+ "suite-ui",
 ]
 
 [[package]]

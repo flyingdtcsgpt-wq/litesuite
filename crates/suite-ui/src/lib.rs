@@ -179,6 +179,7 @@ pub const SEND_TARGETS: &[SendTarget] = &[
     SendTarget { module: "pdf", sub: Some("img2pdf"), label: "PDF로 묶기" },
     SendTarget { module: "pdf", sub: Some("merge"), label: "PDF 병합으로 보내기" },
     SendTarget { module: "zip", sub: Some("compress-gui"), label: "압축하기" },
+    SendTarget { module: "media", sub: None, label: "미디어 변환으로 보내기" },
 ];
 
 /// 보내기 메뉴 내용. 결과 메시지를 돌려준다.

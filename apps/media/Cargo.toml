@@ -1,0 +1,13 @@
+[package]
+name = "lite-media"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 미디어 변환·빠른 컷편집(FFmpeg)"
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+image.workspace = true
