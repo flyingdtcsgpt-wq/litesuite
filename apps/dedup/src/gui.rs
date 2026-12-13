@@ -736,6 +736,10 @@ impl App {
             }
             // 썸네일 확보(빌림 문제로 먼저 모은다)
             let texs: HashMap<PathBuf, Option<egui::TextureHandle>> = want.iter().map(|p| (p.clone(), self.thumb(&ctx, p))).collect();
+            // 화면 밖으로 나간 썸네일은 내린다. 그대로 두면 수천 장을 훑는 동안 장당 0.36MB씩 계속 쌓인다.
+            if self.thumbs.len() > want.len() + 300 {
+                self.thumbs.retain(|p, _| texs.contains_key(p));
+            }
             let s = self.sim.as_ref().unwrap();
             for &g in &visible {
                 ui.allocate_ui(vec2(ui.available_width(), row_h), |ui| {

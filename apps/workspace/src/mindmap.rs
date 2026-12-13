@@ -179,6 +179,7 @@ fn subtree_h(ui: &egui::Ui, n: &Node, depth: usize) -> f32 {
     own.max(kids)
 }
 
+#[allow(clippy::too_many_arguments)] // 재귀로 내려가며 넘기는 값들이라 묶으면 오히려 읽기 어렵다
 fn layout(ui: &egui::Ui, n: &Node, path: Vec<usize>, depth: usize, branch: usize, x: f32, y_center: f32, out: &mut Vec<Laid>) {
     let size = node_size(ui, n, depth);
     let rect = Rect::from_min_size(egui::pos2(x, y_center - size.y / 2.0), size);
@@ -212,6 +213,8 @@ pub struct MindMapView {
     zoom: f32,
     undo: Vec<String>,
     dirty_since: Option<Instant>,
+    /// 바깥 변경을 마지막으로 확인한 때(프레임마다 디스크를 건드리지 않도록)
+    last_check: Instant,
     text_mode: bool,
     text_buf: String,
     rename: Option<String>,
@@ -235,6 +238,7 @@ impl MindMapView {
             zoom: 1.0,
             undo: vec![],
             dirty_since: None,
+            last_check: Instant::now(),
             text_mode: false,
             text_buf: String::new(),
             rename: None,
@@ -321,6 +325,11 @@ impl MindMapView {
             }
             return;
         }
+        // 네트워크·동기화 폴더에서는 파일 상태를 묻는 것도 느릴 수 있으므로 2초에 한 번만 본다
+        if self.last_check.elapsed() < std::time::Duration::from_secs(2) {
+            return;
+        }
+        self.last_check = Instant::now();
         if let Some(p) = self.path.clone() {
             if p.exists() && store::mtime(&p) != self.mtime && self.editing.is_none() {
                 let sel = self.selected.clone();
@@ -616,18 +625,16 @@ impl MindMapView {
                 }
                 return;
             }
-            if store::is_conflict_copy(&path) {
-                if ui.button("원본에 합치기").clicked() {
-                    match store::resolve_by_merge(&path) {
-                        Ok(orig) => {
-                            self.path = None;
-                            self.refresh_list();
-                            self.open(&orig);
-                        }
-                        Err(e) => self.msg = Some(format!("{e:#}")),
+            if store::is_conflict_copy(&path) && ui.button("원본에 합치기").clicked() {
+                match store::resolve_by_merge(&path) {
+                    Ok(orig) => {
+                        self.path = None;
+                        self.refresh_list();
+                        self.open(&orig);
                     }
-                    return;
+                    Err(e) => self.msg = Some(format!("{e:#}")),
                 }
+                return;
             }
             if let Some(m) = &self.msg {
                 ui.weak(m);

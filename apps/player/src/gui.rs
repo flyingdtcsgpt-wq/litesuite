@@ -222,10 +222,9 @@ impl App {
             self.load_error = Some(format!("{name}: 재생할 수 없습니다 ({err})"));
         }
         // keep-open이라 끝나면 마지막 장면에서 멈춘다 → 다음 곡으로
-        if (self.st.eof && !was_eof) || ended {
-            if self.settings.repeat != Repeat::One && (self.current.is_some_and(|c| c + 1 < self.playlist.len()) || self.settings.repeat == Repeat::All) {
-                self.next(1);
-            }
+        let more = self.current.is_some_and(|c| c + 1 < self.playlist.len()) || self.settings.repeat == Repeat::All;
+        if ((self.st.eof && !was_eof) || ended) && self.settings.repeat != Repeat::One && more {
+            self.next(1);
         }
     }
 
@@ -722,11 +721,12 @@ fn mpv_options(s: &PlayerSettings) -> Vec<(&'static str, String)> {
         v.push(("terminal", "yes".into()));
         v.push(("msg-level", "all=v".into()));
         v.push(("gpu-debug", "yes".into()));
-        if let Ok(extra) = std::env::var("LITESUITE_MPV_OPTS") {
-            for kv in extra.split(',') {
-                if let Some((k, val)) = kv.split_once('=') {
-                    v.push((Box::leak(k.to_string().into_boxed_str()), val.to_string()));
-                }
+    }
+    // 엔진 설정 직접 넣기(문제 우회용): LITESUITE_MPV_OPTS="scale=bilinear,hwdec=no" — 위 설정보다 뒤에 적용된다
+    if let Ok(extra) = std::env::var("LITESUITE_MPV_OPTS") {
+        for kv in extra.split(',') {
+            if let Some((k, val)) = kv.split_once('=') {
+                v.push((Box::leak(k.trim().to_string().into_boxed_str()), val.trim().to_string()));
             }
         }
     }
@@ -780,7 +780,7 @@ impl eframe::App for App {
         self.keys(&ctx);
 
         let title = if self.current.is_some() && !self.st.title.is_empty() { format!("{} — LiteSuite 플레이어", self.st.title) } else { "LiteSuite 플레이어".into() };
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        suite_ui::set_title(&ctx, &title);
 
         if self.mpv.is_none() {
             egui::CentralPanel::default().show(ui, |ui| self.engine_screen(ui));

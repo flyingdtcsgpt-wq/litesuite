@@ -27,7 +27,19 @@ impl Default for ViewSettings {
     }
 }
 
+const USAGE: &str = "\
+lite-view — LiteSuite 이미지 뷰어
+
+  lite-view [그림...]                     하나만 주면 같은 폴더의 그림을 넘겨 본다
+
+  ←/→ · PgUp/PgDn · 휠   이전/다음          Ctrl+휠 · + / -   확대/축소
+  0 화면 맞춤 · 1 원본 크기                  R / Shift+R       회전
+  C 자르기 · Ctrl+S 결과 저장                I 정보(EXIF)
+  O 최적화로 보내기 · P PDF로 묶기 · B 바구니   F11 / Enter 전체 화면 · Esc 닫기
+";
+
 fn main() {
+    suite_core::help_if_asked("lite-view", USAGE);
     let args = LaunchArgs::from_env();
     let files = args.files();
     let _ = suite_ui::eframe::run_native(
@@ -46,17 +58,25 @@ enum Zoom {
     Scale(f32),
 }
 
+/// 화면에 올라가 있는 텍스처.
+struct Shown {
+    path: PathBuf,
+    tex: egui::TextureHandle,
+    /// 원본 해상도인지(아니면 화면 크기 미리보기)
+    full: bool,
+}
+
 struct Viewer {
     list: Vec<PathBuf>,
     index: usize,
     loader: Loader,
-    texture: Option<(PathBuf, egui::TextureHandle)>,
+    texture: Option<Shown>,
     zoom: Zoom,
     pan: egui::Vec2,
     /// 시계 방향 90° 회전 횟수(보기 상태, Ctrl+S로 저장)
     quarter_turns: u8,
     crop_mode: bool,
-    /// 표시 좌표계(회전 후 이미지 픽셀)의 자르기 영역
+    /// 자르기 영역(회전한 뒤의 원본 픽셀 좌표). 표시용 텍스처 해상도와는 무관하다
     crop: Option<egui::Rect>,
     crop_drag_start: Option<egui::Pos2>,
     settings: ViewSettings,
@@ -156,13 +176,10 @@ impl Viewer {
     /// 회전·자르기를 원본 해상도로 적용해 저장. `overwrite`가 아니면 새 이름.
     fn save_edit(&mut self, ctx: &egui::Context, overwrite: bool) {
         let Some(path) = self.current().cloned() else { return };
-        let Some(dec) = self.loader.get(&path) else { return };
-        let (scale_x, scale_y) = (dec.orig_w as f32 / dec.rgba.width() as f32, dec.orig_h as f32 / dec.rgba.height() as f32);
-        let crop = self.crop.map(|r| {
-            // 표시용 축소본 좌표 → 원본 좌표 (회전 후 기준이므로 축 교환 고려)
-            let (sx, sy) = if self.quarter_turns % 2 == 1 { (scale_y, scale_x) } else { (scale_x, scale_y) };
-            [r.min.x * sx, r.min.y * sy, r.width() * sx, r.height() * sy]
-        });
+        if self.loader.get(&path).is_none() {
+            return;
+        }
+        let crop = self.crop.map(|r| [r.min.x, r.min.y, r.width(), r.height()]);
         let target = if overwrite {
             path.clone()
         } else {

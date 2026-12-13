@@ -7,6 +7,7 @@ description = "LiteSuite 이미지 뷰어"
 [dependencies]
 suite-core.workspace = true
 suite-ui.workspace = true
+suite-image.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 image.workspace = true

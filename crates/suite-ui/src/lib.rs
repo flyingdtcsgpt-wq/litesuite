@@ -11,6 +11,7 @@ use suite_core::{basket::Basket, handoff, registry};
 pub use eframe;
 pub use egui;
 
+mod gpu;
 pub mod markdown;
 
 /// 시스템에서 한글 글꼴을 찾아 egui 기본 글꼴 뒤에 대체 글꼴로 등록한다.
@@ -41,7 +42,15 @@ pub fn init(ctx: &egui::Context) {
     });
 }
 
+/// 모듈 창의 기본 설정. GPU는 [`gpu`] 모듈의 가벼운 설정을 쓴다.
 pub fn native_options(app_id: &str, size: [f32; 2]) -> eframe::NativeOptions {
+    let mut options = native_options_basic(app_id, size);
+    gpu::configure(&mut options.wgpu_options);
+    options
+}
+
+/// GPU 장치를 미리 만들지 않는 기본 설정. 렌더러를 직접 고르는 모듈(OpenGL을 쓰는 플레이어)용.
+pub fn native_options_basic(app_id: &str, size: [f32; 2]) -> eframe::NativeOptions {
     eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(size)
@@ -54,7 +63,6 @@ pub fn native_options(app_id: &str, size: [f32; 2]) -> eframe::NativeOptions {
     }
 }
 
-/// 이번 프레임에 끌어다 놓은 파일 경로들.
 /// True when `key` was pressed this frame with Ctrl/Cmd and Shift exactly as given.
 /// Checks each key event's own modifiers: `InputState::modifiers` is the state at the end
 /// of the frame, which misses a shortcut whose modifier was released in the same frame.
@@ -65,6 +73,27 @@ pub fn shortcut(i: &egui::InputState, command: bool, shift: bool, key: egui::Key
     })
 }
 
+/// 창 제목을 바꾼다. **바뀌었을 때만** 창에 알린다.
+///
+/// 창 명령은 보낼 때마다 "다시 그려라"를 함께 부른다. 그래서 프레임마다 제목을 보내면 가만히 둔 창도
+/// 쉬지 않고 화면을 다시 그린다(유휴 CPU·GPU 사용). 제목은 이 함수로만 바꾼다.
+pub fn set_title(ctx: &egui::Context, title: &str) {
+    let id = egui::Id::unique("suite_window_title");
+    let changed = ctx.data_mut(|d| {
+        let cur = d.get_temp_mut_or_default::<String>(id);
+        if cur.as_str() == title {
+            false
+        } else {
+            *cur = title.to_owned();
+            true
+        }
+    });
+    if changed {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.to_owned()));
+    }
+}
+
+/// 이번 프레임에 끌어다 놓은 파일 경로들.
 pub fn dropped_files(ctx: &egui::Context) -> Vec<PathBuf> {
     ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect())
 }

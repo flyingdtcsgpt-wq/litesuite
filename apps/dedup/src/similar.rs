@@ -77,7 +77,9 @@ pub fn hash_images(files: Vec<FileInfo>, p: &Progress) -> (Vec<ImgInfo>, usize) 
     let cache: HashMap<String, CacheEntry> = suite_core::fsutil::read_json_or_default(&cache_file);
     p.bytes_total.store(files.len() as u64, Ordering::Relaxed);
     p.bytes_done.store(0, Ordering::Relaxed);
-    let results: Vec<(FileInfo, Option<(u32, u32, Hash)>)> = files
+    // (파일, 읽었으면 (너비, 높이, 지문))
+    type Hashed = (FileInfo, Option<(u32, u32, Hash)>);
+    let results: Vec<Hashed> = files
         .into_par_iter()
         .map(|f| {
             if p.cancelled() {
@@ -176,7 +178,7 @@ mod tests {
         std::fs::write(d.join("broken.jpg"), b"not an image").unwrap();
         crate::test_home();
         let p = Progress::default();
-        let files = crate::scan::list_files(&[d.clone()], &Default::default(), Some(suite_core::catalog::IMAGE_EXTS), &p);
+        let files = crate::scan::list_files(std::slice::from_ref(&d), &Default::default(), Some(suite_core::catalog::IMAGE_EXTS), &p);
         let (imgs, failed) = hash_images(files, &p);
         assert_eq!((imgs.len(), failed), (3, 1));
         let groups = group(imgs.clone(), 12);
@@ -185,7 +187,7 @@ mod tests {
         assert!(groups[0][0].file.path.ends_with("a.png")); // 큰 쪽이 먼저
         assert!(cache_path().exists());
         // 두 번째는 캐시로
-        let (imgs2, _) = hash_images(crate::scan::list_files(&[d.clone()], &Default::default(), Some(suite_core::catalog::IMAGE_EXTS), &p), &p);
+        let (imgs2, _) = hash_images(crate::scan::list_files(std::slice::from_ref(&d), &Default::default(), Some(suite_core::catalog::IMAGE_EXTS), &p), &p);
         assert_eq!(imgs2.len(), 3);
         let _ = std::fs::remove_dir_all(&d);
     }

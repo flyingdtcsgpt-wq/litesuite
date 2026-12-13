@@ -1,15 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 //! lite-hub — LiteSuite 얇은 허브. 상주하지 않고, 필요할 때 열어서 관리하고 닫는다.
 //!
-//! ```text
-//! lite-hub                                  관리 창
-//! lite-hub status                           설치·엔진·동기화 상태
-//! lite-hub sync [--scope settings|presets|workspace] [--quiet]
-//! lite-hub engine install|remove|status [pdfium] [--gui]
-//! lite-hub module list | install <id> [--from 폴더] | uninstall <id> | update [--from 폴더]
-//! lite-hub assoc apply | remove | export <파일.reg>
-//! lite-hub basket list | add 파일... | clear
-//! ```
+//! 사용법은 [`USAGE`] 하나로 관리한다(`lite-hub --help`로 같은 글이 나온다).
 
 mod assoc;
 mod engine;
@@ -21,7 +13,26 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use suite_core::{basket::Basket, catalog, engines, registry, sync, SuitePaths};
 
+const USAGE: &str = "\
+lite-hub — LiteSuite 허브(상주하지 않는다. 필요할 때 열어 관리하고 닫는다)
+
+  lite-hub                                   관리 창
+
+창 없이(명령줄):
+  lite-hub status                            설치·엔진·동기화 상태
+  lite-hub sync [--scope settings|presets|workspace] [--quiet]
+  lite-hub engine status
+  lite-hub engine install|remove pdfium|ffmpeg|mpv      (--gui 를 붙이면 창으로)
+  lite-hub module list
+  lite-hub module install <id> [--from 폴더]   패키지 원본에서 설치(받은 파일의 SHA-256을 확인한다)
+  lite-hub module uninstall <id>
+  lite-hub module update [--from 폴더]         새 버전이 있는 모듈을 모두 올린다
+  lite-hub assoc apply | remove | export 연결.reg
+  lite-hub basket list | add 파일... | clear
+";
+
 fn main() {
+    suite_core::help_if_asked("lite-hub", USAGE);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let _ = registry::register_bundled();
     if args.is_empty() {

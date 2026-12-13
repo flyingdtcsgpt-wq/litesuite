@@ -11,6 +11,8 @@
 //! - [`settings`]: 모듈별 설정·프리셋 저장
 //! - [`sync`]    : 폴더 기반 3-way 비동기 동기화 엔진
 //! - [`engines`] : 공용 엔진(PDFium, FFmpeg) 위치 관리
+//! - [`fonts`]   : 시스템 한글 글꼴(메모리 매핑)
+//! - [`sys`]     : 코어 수·남은 메모리
 
 pub mod basket;
 pub mod catalog;
@@ -22,12 +24,27 @@ pub mod paths;
 pub mod registry;
 pub mod settings;
 pub mod sync;
+pub mod sys;
 pub mod textdoc;
 
 pub use paths::SuitePaths;
 
 /// 스위트 전체 버전(모든 모듈이 같은 버전으로 배포된다).
 pub const SUITE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// 첫 인자가 `--help`(`-h`, `/?`)이면 사용법을, `--version`(`-V`)이면 버전을 내고 끝낸다.
+/// 각 모듈의 `main` 맨 앞에서 부른다. 사용법 글은 그 모듈의 `USAGE` 상수 하나로 관리한다.
+pub fn help_if_asked(name: &str, usage: &str) {
+    let Some(first) = std::env::args_os().nth(1) else { return };
+    let text = match first.to_str() {
+        Some("--help" | "-h" | "/?") => usage.trim_end().to_string(),
+        Some("--version" | "-V") => format!("{name} {SUITE_VERSION}"),
+        _ => return,
+    };
+    attach_console();
+    println!("{text}");
+    std::process::exit(0);
+}
 
 /// GUI 서브시스템으로 빌드된 exe를 콘솔에서 CLI로 쓸 때 부모 콘솔에 출력을 붙인다.
 pub fn attach_console() {

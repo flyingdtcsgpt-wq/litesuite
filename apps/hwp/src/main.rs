@@ -1,10 +1,7 @@
 //! LiteSuite 한글 뷰어: HWP(5.x)·HWPX 보기, 텍스트 복사, PDF·PNG·TXT 내보내기.
 //! 편집은 하지 않는다(설계 컷라인).
 //!
-//! 명령줄(창 없이):
-//!   lite-hwp --to-pdf <출력.pdf> <문서>
-//!   lite-hwp --to-txt <출력.txt|-> <문서>
-//!   lite-hwp --to-png <출력폴더> <문서> [dpi]
+//! 사용법은 [`USAGE`] 하나로 관리한다(`lite-hwp --help`로 같은 글이 나온다).
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -81,7 +78,19 @@ fn cli(args: &[String]) -> Option<Result<()>> {
     })())
 }
 
+const USAGE: &str = "\
+lite-hwp — LiteSuite 한글 뷰어(HWP 5.x·HWPX 보기. 편집은 없다)
+
+  lite-hwp [문서.hwp|문서.hwpx]            보기 창
+
+창 없이(명령줄):
+  lite-hwp --to-pdf 결과.pdf 문서.hwp      PDF로(쓰인 글자의 글꼴을 내장)
+  lite-hwp --to-txt 결과.txt 문서.hwpx     글자만( - 를 주면 화면에 출력)
+  lite-hwp --to-png 폴더 문서.hwp [dpi]    쪽마다 PNG로(PDFium 엔진 필요, 기본 150)
+";
+
 fn main() {
+    suite_core::help_if_asked("lite-hwp", USAGE);
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().is_some_and(|a| a.starts_with("--to-") || a == "--dump-records") {
         suite_core::attach_console();

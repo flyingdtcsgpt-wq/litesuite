@@ -106,7 +106,14 @@ pub fn conflict_banner(ui: &mut egui::Ui, copies: &mut Vec<PathBuf>, msg: &mut O
     }
 }
 
+const USAGE: &str = "\
+lite-workspace — LiteSuite 워크스페이스(문서·달력·마인드맵·가계부)
+
+  lite-workspace [파일]                   메모와 같은 폴더의 평문 파일을 쓴다
+";
+
 fn main() {
+    suite_core::help_if_asked("lite-workspace", USAGE);
     let args = LaunchArgs::from_env();
     let file = args.files().into_iter().next();
     let _ = suite_ui::eframe::run_native(
@@ -307,7 +314,10 @@ impl suite_ui::eframe::App for App {
             }
         }
         self.mindmap.poll_disk(&ctx);
-        ctx.request_repaint_after(Duration::from_secs(2));
+        // 창이 뒤에 있을 때는 깨어나지 않는다(유휴 CPU 0). 다시 앞으로 오면 포커스 이벤트로 바로 확인한다.
+        if ctx.input(|i| i.focused) {
+            ctx.request_repaint_after(Duration::from_secs(2));
+        }
 
         self.top_bar(ui, &st);
         let font = self.settings.font_size;

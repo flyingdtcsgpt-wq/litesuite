@@ -7,12 +7,16 @@ description = "LiteSuite PDF 뷰어·툴킷"
 [dependencies]
 suite-core.workspace = true
 suite-ui.workspace = true
+suite-image.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 image.workspace = true
 lopdf.workspace = true
 pdfium-render.workspace = true
 flate2.workspace = true
+# 용량 줄이기: 스트림을 최고 단계로 다시 압축(libdeflate), 이미지 여러 장을 동시에 처리
+libdeflater.workspace = true
+rayon.workspace = true
 chrono.workspace = true
 ttf-parser = "0.25"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }

@@ -7,9 +7,18 @@ description = "LiteSuite 이미지 변환·최적화"
 [dependencies]
 suite-core.workspace = true
 suite-ui.workspace = true
+suite-image.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 image.workspace = true
 rayon.workspace = true
-fast_image_resize.workspace = true
 webp.workspace = true
+# 인코더: 같은 화질에서 더 작게(JPG는 suite-image의 mozjpeg 방식, PNG는 oxipng 재압축)
+oxipng = { version = "10", default-features = false, features = ["parallel"] }
+# PNG 256색 줄이기: 불투명은 quantette(Oklab k-means), 투명 포함은 quantizr
+quantette = { version = "0.6", default-features = false, features = ["std", "threads", "kmeans", "image"] }
+quantizr = "1.4"
+
+[dev-dependencies]
+# 테스트에서 Display P3 프로필을 만들어 붙이는 데만 쓴다
+moxcms.workspace = true

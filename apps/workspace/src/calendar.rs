@@ -6,7 +6,9 @@
 
 use crate::{store, Action};
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime, Weekday};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use suite_ui::egui::{self, Color32, RichText};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -254,31 +256,62 @@ pub fn parse_doc_task(line: &str) -> Option<(NaiveDate, bool, String)> {
     None
 }
 
-pub fn scan_doc_tasks(root: &Path) -> Vec<DocTask> {
-    let mut out = vec![];
-    for e in walkdir::WalkDir::new(root).max_depth(6).into_iter().filter_map(|e| e.ok()) {
-        let p = e.path();
-        if !e.file_type().is_file() || store::is_hidden(p, root) || !matches!(suite_core::fsutil::ext_lower(p).as_str(), "md" | "txt") {
-            continue;
-        }
-        let rel_top = p.strip_prefix(root).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().into_owned());
-        if matches!(rel_top.as_deref(), Some(store::EVENTS) | Some(store::LEDGER) | Some(store::MINDMAP)) {
-            continue;
-        }
-        if e.metadata().map(|m| m.len() > 1 << 20).unwrap_or(true) {
-            continue;
-        }
-        let Ok(text) = store::read_text(p) else { continue };
-        if !text.contains("- [") {
-            continue;
-        }
-        for (i, line) in text.lines().enumerate() {
-            if let Some((date, done, title)) = parse_doc_task(line) {
-                out.push(DocTask { date, title, done, path: p.to_path_buf(), line_no: i, raw: line.to_string() });
+/// 문서 속 할 일 색인. 수정 시각과 크기가 그대로인 파일은 다시 읽지 않으므로,
+/// 문서가 수천 개여도 다시 훑는 비용은 폴더 목록을 읽는 정도다.
+#[derive(Default)]
+pub struct TaskIndex {
+    files: HashMap<PathBuf, (Option<SystemTime>, u64, Vec<DocTask>)>,
+}
+
+impl TaskIndex {
+    pub fn scan(&mut self, root: &Path) -> Vec<DocTask> {
+        let mut seen = HashMap::with_capacity(self.files.len());
+        let mut out = vec![];
+        for e in walkdir::WalkDir::new(root).max_depth(6).into_iter().filter_map(|e| e.ok()) {
+            let p = e.path();
+            if !e.file_type().is_file() || store::is_hidden(p, root) || !matches!(suite_core::fsutil::ext_lower(p).as_str(), "md" | "txt") {
+                continue;
             }
+            let rel_top = p.strip_prefix(root).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().into_owned());
+            if matches!(rel_top.as_deref(), Some(store::EVENTS) | Some(store::LEDGER) | Some(store::MINDMAP)) {
+                continue;
+            }
+            let Ok(md) = e.metadata() else { continue };
+            if md.len() > 1 << 20 {
+                continue;
+            }
+            let stamp = (md.modified().ok(), md.len());
+            let tasks = match self.files.remove(p) {
+                Some((m, len, tasks)) if (m, len) == stamp => tasks,
+                _ => read_doc_tasks(p),
+            };
+            out.extend(tasks.iter().cloned());
+            seen.insert(p.to_path_buf(), (stamp.0, stamp.1, tasks));
         }
+        // 지워진 파일은 여기서 함께 빠진다
+        self.files = seen;
+        out
     }
-    out
+
+    /// 우리가 직접 고친 파일은 시각·크기가 같아 보여도 다시 읽게 한다
+    /// (체크 표시는 글자 수가 그대로이고, FAT 계열은 수정 시각이 2초 단위다).
+    pub fn forget(&mut self, path: &Path) {
+        self.files.remove(path);
+    }
+}
+
+fn read_doc_tasks(p: &Path) -> Vec<DocTask> {
+    let Ok(text) = store::read_text(p) else { return vec![] };
+    if !text.contains("- [") {
+        return vec![];
+    }
+    text.lines()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            let (date, done, title) = parse_doc_task(line)?;
+            Some(DocTask { date, title, done, path: p.to_path_buf(), line_no: i, raw: line.to_string() })
+        })
+        .collect()
 }
 
 pub fn toggle_doc_task(t: &DocTask) -> anyhow::Result<()> {
@@ -356,6 +389,7 @@ pub struct CalendarView {
     /// 앞뒤 달 일정(달력 칸 앞뒤로 보이는 날짜용)
     neighbors: Vec<Event>,
     tasks: Vec<DocTask>,
+    task_index: TaskIndex,
     tasks_scanned: Option<std::time::Instant>,
     form: AddForm,
     msg: Option<String>,
@@ -376,6 +410,7 @@ impl CalendarView {
             recur: LineFile::load(recur_file(root)),
             neighbors: vec![],
             tasks: vec![],
+            task_index: TaskIndex::default(),
             tasks_scanned: None,
             form: AddForm::default(),
             msg: None,
@@ -416,7 +451,7 @@ impl CalendarView {
             self.load_month(self.year, self.month);
         }
         if self.tasks_scanned.is_none_or(|t| t.elapsed().as_secs() > 10) {
-            self.tasks = scan_doc_tasks(&self.root);
+            self.tasks = self.task_index.scan(&self.root);
             self.tasks_scanned = Some(std::time::Instant::now());
         }
     }
@@ -767,7 +802,10 @@ impl CalendarView {
                     let mut v = t.done;
                     if ui.checkbox(&mut v, "").changed() {
                         match toggle_doc_task(&t) {
-                            Ok(()) => self.tasks_scanned = None,
+                            Ok(()) => {
+                                self.task_index.forget(&t.path);
+                                self.tasks_scanned = None;
+                            }
                             Err(e) => self.msg = Some(format!("{e:#}")),
                         }
                     }
@@ -897,5 +935,39 @@ mod tests {
         assert_eq!(t, "보고서 제출");
         assert!(parse_doc_task("- 날짜 2026-12-20 있는 일반 줄").is_none());
         assert!(parse_doc_task("- [x] 끝 2026-01-02").unwrap().1);
+    }
+
+    #[test]
+    fn task_index_rereads_only_changed_files() {
+        let dir = std::env::temp_dir().join(format!("ws-tasks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("문서")).unwrap();
+        let (a, b) = (dir.join("문서/가.md"), dir.join("문서/나.md"));
+        std::fs::write(&a, "- [ ] 보고서 2026-12-20\n").unwrap();
+        std::fs::write(&b, "할 일 없음\n").unwrap();
+
+        let mut idx = TaskIndex::default();
+        let t = idx.scan(&dir);
+        assert_eq!(t.len(), 1);
+        assert_eq!((t[0].title.as_str(), t[0].done), ("보고서", false));
+        assert_eq!(idx.files.len(), 2, "할 일이 없는 파일도 기억해야 다시 읽지 않는다");
+
+        // 시각·크기가 그대로면 디스크 내용이 달라도 다시 읽지 않는다 = 캐시를 쓴다는 증거
+        let stamp = std::fs::metadata(&a).unwrap().modified().unwrap();
+        std::fs::write(&a, "- [x] 보고서 2026-12-20\n").unwrap();
+        std::fs::File::options().write(true).open(&a).unwrap().set_modified(stamp).unwrap();
+        assert!(!idx.scan(&dir)[0].done);
+        // 우리가 고친 파일은 잊게 하면 다시 읽는다
+        idx.forget(&a);
+        assert!(idx.scan(&dir)[0].done);
+
+        // 크기가 달라지면 다시 읽고, 지운 파일은 빠진다
+        std::fs::write(&b, "- [ ] 회의록 정리 2026-12-21\n- [ ] 장보기 2026-12-22\n").unwrap();
+        assert_eq!(idx.scan(&dir).len(), 3);
+        std::fs::remove_file(&a).unwrap();
+        let t = idx.scan(&dir);
+        assert_eq!(t.len(), 2);
+        assert_eq!(idx.files.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -59,7 +59,7 @@ pub struct ModuleDef {
     pub verbs: &'static [ShellVerb],
 }
 
-pub const ARCHIVE_EXTS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz"];
+pub const ARCHIVE_EXTS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst"];
 pub const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico"];
 pub const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "avi", "mov", "wmv", "webm", "flv", "m4v", "ts", "mts", "m2ts", "mpg", "mpeg", "3gp", "ogv"];
 pub const AUDIO_EXTS: &[&str] = &["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "ac3", "mka", "aiff"];
@@ -77,7 +77,7 @@ pub const MODULES: &[ModuleDef] = &[
     ModuleDef {
         id: "zip", exe: "lite-zip", name: "압축 도구", area: Area::ViewArchive, phase: 1, implemented: true,
         replaces: "반디집",
-        summary: "ZIP/7Z/TAR 압축·해제, RAR 해제, 압축 내 미리보기, 암호 압축, 우클릭 메뉴",
+        summary: "ZIP/7Z/TAR 압축·해제(여러 코어), RAR·BZ2·XZ·ZST 해제, 압축 내 미리보기, 암호 압축, 우클릭 메뉴",
         sync: SyncPolicy::Presets, open_exts: ARCHIVE_EXTS,
         verbs: &[
             ShellVerb { key: "LiteSuite.ZipCompress", label: "LiteSuite: ZIP으로 압축", args: "--collect compress", exts: &[] },

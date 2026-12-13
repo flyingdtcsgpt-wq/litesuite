@@ -656,6 +656,27 @@ fn gso(ctx: &mut Ctx, node: &Node, out: &mut Vec<Block>) {
     walk(ctx, node, w, h, out);
 }
 
+/// 개발용: 본문 레코드 나무를 출력(`lite-hwp --dump-records 파일`).
+pub fn dump(path: &Path) -> Result<()> {
+    let mut cf = cfb::open(path).context("OLE 구조를 읽지 못함")?;
+    let header = read_stream(&mut cf, "/FileHeader").unwrap_or_default();
+    let compressed = header.get(36).is_some_and(|b| b & 1 != 0);
+    for i in 0.. {
+        let Some(raw) = read_stream(&mut cf, &format!("/BodyText/Section{i}")) else { break };
+        let data = if compressed { inflate(&raw)? } else { raw };
+        println!("== Section{i}");
+        for r in parse_records(&data) {
+            let preview: String = if r.tag == 0x43 {
+                String::from_utf16_lossy(&r.data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).chars().map(|c| if (c as u32) < 32 { '·' } else { c }).take(50).collect()
+            } else {
+                r.data.iter().take(32).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
+            };
+            println!("{}{:#05x} ({}) {}", "  ".repeat(r.level as usize), r.tag, r.data.len(), preview);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -682,25 +703,4 @@ mod tests {
         assert_eq!(tree[0].children[1].children.len(), 1);
         assert_eq!(&ctrl_id(&tree[0].children[1].rec.data), b"tbl ");
     }
-}
-
-/// 개발용: 본문 레코드 나무를 출력(`lite-hwp --dump-records 파일`).
-pub fn dump(path: &Path) -> Result<()> {
-    let mut cf = cfb::open(path).context("OLE 구조를 읽지 못함")?;
-    let header = read_stream(&mut cf, "/FileHeader").unwrap_or_default();
-    let compressed = header.get(36).is_some_and(|b| b & 1 != 0);
-    for i in 0.. {
-        let Some(raw) = read_stream(&mut cf, &format!("/BodyText/Section{i}")) else { break };
-        let data = if compressed { inflate(&raw)? } else { raw };
-        println!("== Section{i}");
-        for r in parse_records(&data) {
-            let preview: String = if r.tag == 0x43 {
-                String::from_utf16_lossy(&r.data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).chars().map(|c| if (c as u32) < 32 { '·' } else { c }).take(50).collect()
-            } else {
-                r.data.iter().take(32).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
-            };
-            println!("{}{:#05x} ({}) {}", "  ".repeat(r.level as usize), r.tag, r.data.len(), preview);
-        }
-    }
-    Ok(())
 }

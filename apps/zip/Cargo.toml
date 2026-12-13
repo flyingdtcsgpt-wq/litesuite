@@ -14,11 +14,15 @@ suite-ui.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 walkdir.workspace = true
+rayon.workspace = true
 image.workspace = true
 zip.workspace = true
 sevenz-rust2.workspace = true
 flate2.workspace = true
 tar.workspace = true
+bzip2 = "0.6"
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
+ruzstd = "0.9"
 encoding_rs = "0.8"
 serde.workspace = true
 egui_extras = { version = "0.38", default-features = false }

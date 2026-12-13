@@ -2,6 +2,7 @@
 
 use crate::{assoc, engine, packages::{self, HubSettings}};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use suite_core::{basket::Basket, catalog::{self, Area}, engines, fsutil, handoff, registry, sync, SuitePaths};
@@ -28,6 +29,60 @@ struct Task {
     progress: Option<Arc<engine::DlProgress>>,
 }
 
+struct EngineState {
+    located: Option<PathBuf>,
+    /// 엔진 폴더에 우리가 받은 파일이 있어 "제거"할 수 있는지
+    removable: bool,
+    /// 설치 기록 한 줄(받은 날 · 버전 · 파일)
+    record: Option<String>,
+}
+
+/// 화면에 보여 줄 디스크 상태.
+///
+/// 예전에는 프레임마다 index.json을 읽고 실행 파일·엔진(PATH 전체)·바구니 파일을 하나하나
+/// 확인했다. 패키지 폴더가 NAS에 있거나 PATH가 길면 마우스를 움직일 때마다 창이 버벅이므로,
+/// 바뀔 만한 때(탭 전환·작업 완료·창으로 돌아옴·설치/제거 직후)에만 다시 읽는다.
+#[derive(Default)]
+struct Snapshot {
+    installed: registry::Installed,
+    index: Option<packages::Index>,
+    /// `catalog::MODULES` 순서: 실행 파일이 있는지
+    has_exe: Vec<bool>,
+    /// `engines::ENGINES` 순서
+    engines: Vec<EngineState>,
+    /// 바구니 항목 순서: (파일이 있는지, 크기)
+    basket: Vec<(bool, String)>,
+}
+
+impl Snapshot {
+    fn read(settings: &HubSettings, basket: &Basket) -> Snapshot {
+        Snapshot {
+            installed: registry::Installed::load(),
+            index: settings.package_source.as_ref().and_then(|s| packages::read_index(s).ok()),
+            has_exe: catalog::MODULES.iter().map(|m| registry::find_exe(m.id).is_some()).collect(),
+            engines: engines::ENGINES
+                .iter()
+                .map(|e| EngineState {
+                    located: e.locate(),
+                    removable: e.install_dir().join(e.file).exists(),
+                    record: engine::InstallRecord::load(e).map(|r| r.label()).filter(|l| !l.is_empty()),
+                })
+                .collect(),
+            basket: basket
+                .items
+                .iter()
+                .map(|it| match std::fs::metadata(&it.path) {
+                    Ok(m) => (true, if m.is_file() { fsutil::human_size(m.len()) } else { "폴더".into() }),
+                    Err(_) => (false, String::new()),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// 저장 공간 한 줄: (이름, 설명, 폴더, 비워도 되는지, 바이트, 파일 수)
+type UsageRow = (&'static str, &'static str, PathBuf, bool, u64, u64);
+
 struct Hub {
     tab: Tab,
     settings: HubSettings,
@@ -37,21 +92,59 @@ struct Hub {
     log: Vec<String>,
     toast: Toast,
     basket: Basket,
+    snap: Rc<Snapshot>,
+    /// 다음 프레임에 디스크 상태를 다시 읽는다
+    dirty: bool,
+    was_focused: bool,
+    /// 저장 공간 계산 결과(정보 탭을 열 때 뒤에서 계산)
+    usage: Arc<Mutex<Option<Vec<UsageRow>>>>,
+    confirm_trash: bool,
 }
 
 impl Hub {
     fn new(tab: Tab) -> Hub {
         let sync_settings = sync::SyncSettings::load();
+        packages::cleanup_stale();
+        let settings = HubSettings::load();
+        let basket = Basket::load();
         Hub {
             tab,
-            settings: HubSettings::load(),
+            snap: Rc::new(Snapshot::read(&settings, &basket)),
+            settings,
             exclude_text: sync_settings.exclude_exts.join(", "),
             sync_settings,
             task: None,
             log: vec![],
             toast: Toast::default(),
-            basket: Basket::load(),
+            basket,
+            dirty: false,
+            was_focused: true,
+            usage: Arc::default(),
+            confirm_trash: false,
         }
+    }
+
+    fn refresh(&mut self) {
+        self.dirty = false;
+        self.basket = Basket::load();
+        self.snap = Rc::new(Snapshot::read(&self.settings, &self.basket));
+    }
+
+    /// 저장 공간을 뒤에서 계산한다(휴지통에 파일이 많으면 시간이 걸린다).
+    fn measure_usage(&mut self, ctx: &egui::Context) {
+        *self.usage.lock().unwrap() = None;
+        let (out, ctx) = (self.usage.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let rows = packages::storage_areas()
+                .into_iter()
+                .map(|(name, what, dir, can_empty)| {
+                    let (bytes, files) = packages::dir_usage(&dir);
+                    (name, what, dir, can_empty, bytes, files)
+                })
+                .collect();
+            *out.lock().unwrap() = Some(rows);
+            ctx.request_repaint();
+        });
     }
 
     fn spawn(&mut self, ctx: &egui::Context, label: &str, progress: Option<Arc<engine::DlProgress>>, f: impl FnOnce() -> anyhow::Result<String> + Send + 'static) {
@@ -80,6 +173,7 @@ impl Hub {
                 self.toast.show(ctx, msg.clone());
                 self.log.insert(0, format!("{} {msg}", chrono::Local::now().format("%H:%M:%S")));
                 self.task = None;
+                self.dirty = true;
             }
         }
     }
@@ -92,8 +186,17 @@ impl suite_ui::eframe::App for Hub {
         let dropped = suite_ui::dropped_files(&ctx);
         if !dropped.is_empty() {
             let _ = Basket::add(&dropped, "hub");
-            self.basket = Basket::load();
+            self.dirty = true;
             self.tab = Tab::Basket;
+        }
+        // 다른 창에서 설치·삭제했을 수 있으니, 이 창으로 돌아오면 한 번 다시 읽는다
+        let focused = ctx.input(|i| i.focused);
+        if focused && !self.was_focused {
+            self.dirty = true;
+        }
+        self.was_focused = focused;
+        if self.dirty {
+            self.refresh();
         }
 
         egui::Panel::left("nav").exact_size(150.0).show(ui, |ui| {
@@ -111,8 +214,10 @@ impl suite_ui::eframe::App for Hub {
             ] {
                 if ui.add_sized([136.0, 28.0], egui::Button::selectable(self.tab == t, label)).clicked() {
                     self.tab = t;
-                    if t == Tab::Basket {
-                        self.basket = Basket::load();
+                    self.dirty = true;
+                    if t == Tab::About {
+                        self.confirm_trash = false;
+                        self.measure_usage(&ctx);
                     }
                 }
             }
@@ -162,10 +267,13 @@ impl Hub {
                 if let Some(d) = dialog::pick_folder() {
                     self.settings.package_source = Some(d);
                     let _ = self.settings.save();
+                    self.dirty = true;
                 }
             }
             if let Some(src) = self.settings.package_source.clone() {
-                if ui.button("업데이트 확인").clicked() {
+                let busy = self.task.is_some();
+                if ui.add_enabled(!busy, egui::Button::new("모두 업데이트")).on_hover_text("설치된 모듈 중 패키지 폴더에 새 버전이 있는 것을 올립니다").clicked() {
+                    let src = src.clone();
                     self.spawn(&ctx, "업데이트", None, move || {
                         let ups = packages::updates(&src)?;
                         if ups.is_empty() {
@@ -179,17 +287,30 @@ impl Hub {
                         Ok(done.join(", "))
                     });
                 }
+                if ui.add_enabled(!busy, egui::Button::new("빠진 모듈 모두 설치")).on_hover_text("새 PC를 한 번에 맞출 때: 패키지 폴더에 있는데 이 기기에 없는 모듈을 모두 설치합니다").clicked() {
+                    self.spawn(&ctx, "전체 설치", None, move || {
+                        let todo = packages::missing(&src)?;
+                        if todo.is_empty() {
+                            return Ok("빠진 모듈이 없습니다".into());
+                        }
+                        let mut done = vec![];
+                        for (id, _) in todo {
+                            done.push(format!("{id} {}", packages::install(&src, &id)?));
+                        }
+                        Ok(done.join(", "))
+                    });
+                }
             }
         });
         ui.separator();
 
-        let index = self.settings.package_source.as_ref().and_then(|s| packages::read_index(s).ok());
-        let inst = registry::Installed::load();
+        let snap = self.snap.clone();
+        let (index, inst) = (&snap.index, &snap.installed);
         for area in [Area::Core, Area::ViewArchive, Area::Convert, Area::Knowledge] {
             ui.add_space(6.0);
             ui.strong(area.label());
             egui::Grid::new(area.label()).striped(true).num_columns(5).min_col_width(60.0).show(ui, |ui| {
-                for m in catalog::MODULES.iter().filter(|m| m.area == area) {
+                for (mi, m) in catalog::MODULES.iter().enumerate().filter(|(_, m)| m.area == area) {
                     ui.horizontal(|ui| {
                         ui.set_min_width(190.0);
                         ui.label(egui::RichText::new(m.name).strong()).on_hover_text(m.summary);
@@ -199,11 +320,11 @@ impl Hub {
                         ui.weak(format!("{}차", m.phase));
                     });
                     let installed = inst.modules.get(m.id);
-                    let exe = registry::find_exe(m.id);
+                    let has_exe = snap.has_exe.get(mi).copied().unwrap_or(false);
                     let status_cell = |ui: &mut egui::Ui| ui.set_min_width(110.0);
                     ui.horizontal(|ui| { status_cell(ui); match (installed, m.implemented) {
                         (Some(i), _) => ui.label(format!("✔ {} ({})", i.version, if i.source == "bundled" { "번들" } else { "패키지" })),
-                        (None, true) if exe.is_some() => ui.label("✔ 번들"),
+                        (None, true) if has_exe => ui.label("✔ 번들"),
                         (None, true) => ui.weak("설치 안 됨"),
                         (None, false) => ui.weak("예정"),
                     }; });
@@ -212,7 +333,7 @@ impl Hub {
                         ui.weak(m.sync.label());
                     });
                     ui.horizontal(|ui| {
-                        if m.id != "hub" && exe.is_some() && ui.small_button("실행").clicked() {
+                        if m.id != "hub" && has_exe && ui.small_button("실행").clicked() {
                             if let Err(e) = handoff::launch(m.id, &[]) {
                                 self.toast.show(&ctx, format!("{e:#}"));
                             }
@@ -229,11 +350,12 @@ impl Hub {
                                 self.spawn(&ctx, &format!("{} 설치", m.name), None, move || Ok(format!("버전 {}", packages::install(&src, id)?)));
                             }
                         }
-                        if m.id != "hub" && (installed.is_some() || exe.is_some()) && ui.small_button("제거").clicked() {
+                        if m.id != "hub" && (installed.is_some() || has_exe) && ui.small_button("제거").clicked() {
                             match packages::uninstall(m.id) {
                                 Ok(()) => self.toast.show(&ctx, format!("{} 제거됨", m.name)),
                                 Err(e) => self.toast.show(&ctx, format!("{e:#}")),
                             }
+                            self.dirty = true;
                         }
                     });
                     ui.end_row();
@@ -307,13 +429,14 @@ impl Hub {
         ui.heading("공용 엔진");
         ui.label("엔진은 한 곳에만 두고 여러 모듈이 같이 씁니다. 동기화 대상이 아닙니다.");
         ui.separator();
-        for e in engines::ENGINES {
+        let snap = self.snap.clone();
+        for (e, st) in engines::ENGINES.iter().zip(&snap.engines) {
             ui.horizontal(|ui| {
                 ui.strong(e.name);
                 ui.weak(format!("· 사용: {}", e.used_by));
             });
             ui.indent(e.id, |ui| {
-                match e.locate() {
+                match &st.located {
                     Some(p) => {
                         ui.label(format!("✔ {}", p.display()));
                     }
@@ -321,11 +444,14 @@ impl Hub {
                         ui.weak("설치되어 있지 않음");
                     }
                 }
+                if let Some(rec) = &st.record {
+                    ui.weak(format!("받은 것: {rec}"));
+                }
                 ui.horizontal(|ui| {
                     if e.can_download() {
                         let busy = self.task.is_some();
-                        let label = if e.locate().is_some() { "다시 받기" } else { "내려받아 설치" };
-                        if ui.add_enabled(!busy, egui::Button::new(label)).clicked() {
+                        let label = if st.located.is_some() { "다시 받기" } else { "내려받아 설치" };
+                        if ui.add_enabled(!busy, egui::Button::new(label)).on_hover_text("끊기면 받은 데부터 이어받고, 받은 파일이 원본과 같은지(SHA-256) 확인합니다").clicked() {
                             let prog = Arc::new(engine::DlProgress::default());
                             let (id, p2) = (e.id, prog.clone());
                             self.spawn(&ctx, &format!("{} 설치", e.name), Some(prog), move || Ok(engine::install(id, p2)?.display().to_string()));
@@ -335,9 +461,10 @@ impl Hub {
                     } else {
                         ui.weak(format!("수동 설치: {} 를 {} 에 넣으세요", e.file, e.install_dir().display()));
                     }
-                    if e.install_dir().join(e.file).exists() && ui.button("제거").clicked() {
+                    if st.removable && ui.button("제거").clicked() {
                         let msg = engine::remove(e.id).map(|_| "제거했습니다".into()).unwrap_or_else(|er| format!("{er:#}"));
                         self.toast.show(&ctx, msg);
+                        self.dirty = true;
                     }
                     if ui.button("폴더 열기").clicked() {
                         let d = e.install_dir();
@@ -361,16 +488,16 @@ impl Hub {
             if ui.button("➕ 파일 담기").clicked() {
                 let files = dialog::pick_files(&[]);
                 let _ = Basket::add(&files, "hub");
-                self.basket = Basket::load();
+                self.dirty = true;
             }
             if ui.button("없는 파일 정리").clicked() {
                 let n = Basket::prune_missing().unwrap_or(0);
-                self.basket = Basket::load();
+                self.dirty = true;
                 self.toast.show(&ctx, format!("{n}개 정리"));
             }
             if ui.button("비우기").clicked() {
                 let _ = Basket::clear();
-                self.basket = Basket::load();
+                self.dirty = true;
             }
             let paths = self.basket.paths();
             ui.menu_button("📤 전체 보내기", |ui| {
@@ -386,19 +513,18 @@ impl Hub {
                 if ui.small_button("✖").clicked() {
                     remove = Some(it.path.clone());
                 }
-                let exists = it.path.exists();
+                let (exists, size) = self.snap.basket.get(i).cloned().unwrap_or((true, String::new()));
                 let name = it.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 if exists { ui.label(name) } else { ui.colored_label(egui::Color32::LIGHT_RED, format!("{name} (없음)")) }
                     .on_hover_text(it.path.display().to_string());
                 ui.weak(format!("{} · {}", it.source, it.added_at.get(..16).unwrap_or(&it.added_at).replace('T', " ")));
-                ui.weak(if exists { std::fs::metadata(&it.path).map(|m| fsutil::human_size(m.len())).unwrap_or_default() } else { String::new() });
+                ui.weak(size);
                 ui.end_row();
-                let _ = i;
             }
         });
         if let Some(p) = remove {
             let _ = Basket::remove(&[p]);
-            self.basket = Basket::load();
+            self.dirty = true;
         }
         if self.basket.items.is_empty() {
             ui.add_space(30.0);
@@ -513,6 +639,63 @@ impl Hub {
         ui.separator();
         ui.label("폴더 구성");
         ui.monospace("config/  presets/  workspace/   ← 동기화\nlocal/  engines/  modules/  trash/  basket.json   ← 이 기기 전용");
-        let _: Option<PathBuf> = None;
+        ui.separator();
+        self.storage(ui);
+    }
+
+    /// 저장 공간: 무엇이 얼마나 차지하는지, 휴지통 비우기.
+    fn storage(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        ui.horizontal(|ui| {
+            ui.strong("저장 공간");
+            if ui.small_button("다시 계산").clicked() {
+                self.measure_usage(&ctx);
+            }
+        });
+        let rows = self.usage.lock().unwrap().clone();
+        let Some(rows) = rows else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak("계산하는 중…");
+            });
+            return;
+        };
+        egui::Grid::new("usage").striped(true).num_columns(4).spacing([14.0, 6.0]).show(ui, |ui| {
+            for (name, what, dir, can_empty, bytes, files) in &rows {
+                ui.label(*name).on_hover_text(dir.display().to_string());
+                ui.label(format!("{} · {}개", fsutil::human_size(*bytes), files));
+                ui.weak(*what);
+                ui.horizontal(|ui| {
+                    if ui.small_button("열기").clicked() {
+                        let _ = std::fs::create_dir_all(dir);
+                        suite_ui::reveal(dir);
+                    }
+                    if *can_empty && *files > 0 && ui.small_button("비우기…").clicked() {
+                        self.confirm_trash = true;
+                    }
+                });
+                ui.end_row();
+            }
+        });
+        if self.confirm_trash {
+            let trash = rows.iter().find(|r| r.3);
+            if let Some((_, _, dir, _, bytes, files)) = trash {
+                ui.horizontal(|ui| {
+                    ui.colored_label(egui::Color32::LIGHT_RED, format!("휴지통의 파일 {files}개({})를 완전히 지웁니다. 되돌릴 수 없습니다.", fsutil::human_size(*bytes)));
+                    if ui.button("지우기").clicked() {
+                        let msg = match packages::empty_dir(dir) {
+                            Ok(n) => format!("{} 비웠습니다", fsutil::human_size(n)),
+                            Err(e) => format!("{e:#}"),
+                        };
+                        self.toast.show(&ctx, msg);
+                        self.confirm_trash = false;
+                        self.measure_usage(&ctx);
+                    }
+                    if ui.button("취소").clicked() {
+                        self.confirm_trash = false;
+                    }
+                });
+            }
+        }
     }
 }

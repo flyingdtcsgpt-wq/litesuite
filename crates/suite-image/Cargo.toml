@@ -1,0 +1,15 @@
+[package]
+name = "suite-image"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 공용 이미지 코드: 방향 보정·색 프로필(sRGB)·리사이즈·JPEG 인코딩"
+
+[dependencies]
+anyhow.workspace = true
+image.workspace = true
+rayon.workspace = true
+fast_image_resize.workspace = true
+# 색 프로필(ICC) → sRGB 변환. image가 이미 쓰는 크레이트라 용량은 거의 늘지 않는다
+moxcms.workspace = true
+# JPEG 인코더(mozjpeg 방식, 순수 Rust). 이미지 최적화와 PDF 용량 줄이기가 함께 쓴다
+mozjpeg-rs.workspace = true

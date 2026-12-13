@@ -557,6 +557,18 @@ impl App {
                 }
                 paint_page(&painter, ui.ctx(), &cur.layout.pages[i], &cur.doc, pr.min, s, fix, bold_font, textures);
             }
+            // 화면에서 벗어난 쪽의 그림은 내린다. 그대로 두면 그림이 많은 문서를 넘기는 동안
+            // 장당 최대 16MB짜리 텍스처가 문서 끝까지 계속 쌓인다.
+            if textures.len() > 24 {
+                let visible: std::collections::HashSet<usize> = (first..last)
+                    .flat_map(|i| &cur.layout.pages[i].items)
+                    .filter_map(|it| match it {
+                        Item::Image { index, .. } => Some(*index),
+                        _ => None,
+                    })
+                    .collect();
+                textures.retain(|i, _| visible.contains(i));
+            }
         });
         self.page = page_now;
     }
@@ -658,7 +670,7 @@ impl suite_ui::eframe::App for App {
             Some(c) => format!("{} — LiteSuite 한글 뷰어", c.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             None => "LiteSuite 한글 뷰어".into(),
         };
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        suite_ui::set_title(&ctx, &title);
 
         self.toolbar(ui, avail_w);
         self.status(ui);

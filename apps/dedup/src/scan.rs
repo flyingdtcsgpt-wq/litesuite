@@ -271,11 +271,11 @@ mod tests {
         assert_eq!(groups[1].files.len(), 2);
         // 숨김 포함
         let opts = ScanOpts { include_hidden: true, ..Default::default() };
-        let groups = find_duplicates(list_files(&[d.clone()], &opts, None, &p), &p).unwrap();
+        let groups = find_duplicates(list_files(std::slice::from_ref(&d), &opts, None, &p), &p).unwrap();
         assert_eq!(groups.iter().map(|g| g.files.len()).max(), Some(3));
         // 확장자 거르기
         let opts = ScanOpts { exts: vec!["bin".into()], ..Default::default() };
-        let groups = find_duplicates(list_files(&[d.clone()], &opts, None, &p), &p).unwrap();
+        let groups = find_duplicates(list_files(std::slice::from_ref(&d), &opts, None, &p), &p).unwrap();
         assert_eq!(groups.len(), 1);
         let _ = std::fs::remove_dir_all(&d);
     }

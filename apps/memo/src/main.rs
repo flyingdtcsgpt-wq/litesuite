@@ -33,7 +33,17 @@ impl Default for MemoSettings {
     }
 }
 
+const USAGE: &str = "\
+lite-memo — LiteSuite 메모장(텍스트·마크다운)
+
+  lite-memo [파일.md|파일.txt]            파일을 주지 않으면 마지막에 쓰던 메모(없으면 스크래치패드)
+
+  Ctrl+N 새 메모 · Ctrl+S 저장 · Ctrl+E 미리보기 · Ctrl+F 찾기 · Ctrl+P 메모 검색
+  Ctrl+휠, Ctrl+= / Ctrl+-  글자 크기
+";
+
 fn main() {
+    suite_core::help_if_asked("lite-memo", USAGE);
     let args = LaunchArgs::from_env();
     let file = args.files().into_iter().next();
     let _ = suite_ui::eframe::run_native(
@@ -234,7 +244,8 @@ impl suite_ui::eframe::App for Memo {
                 ctx.request_repaint_after(Duration::from_millis(300));
             }
         }
-        // 2초마다 외부 변경 감지
+        // 바깥에서 바뀌었는지 2초마다 확인한다. 창이 뒤에 있을 때는 깨어나지 않고(유휴 CPU 0),
+        // 다시 앞으로 올 때 들어오는 포커스 이벤트로 그 자리에서 한 번 확인한다.
         if self.last_disk_check.elapsed() > Duration::from_secs(2) {
             self.last_disk_check = Instant::now();
             if !self.external_change && self.doc.changed_on_disk() {
@@ -245,6 +256,8 @@ impl suite_ui::eframe::App for Memo {
                     self.toast.show(&ctx, "다른 곳에서 바뀐 내용을 불러왔습니다");
                 }
             }
+        }
+        if ctx.input(|i| i.focused) {
             ctx.request_repaint_after(Duration::from_secs(2));
         }
 

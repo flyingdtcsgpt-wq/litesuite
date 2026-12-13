@@ -12,6 +12,7 @@ blake3.workspace = true
 walkdir.workspace = true
 chrono.workspace = true
 encoding_rs = "0.8"
+memmap2 = "0.9"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.101.0", features = ["Win32_System_Console", "Win32_System_SystemInformation"] }

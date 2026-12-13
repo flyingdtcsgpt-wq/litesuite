@@ -39,7 +39,7 @@ cat > "$BUNDLE/포터블로 쓰려면.txt" <<TXT
 TXT
 
 python3 - "$DIST" "$BUNDLE" "$VERSION" "$TARGET" "$EXT" "${MODULES[@]}" <<'PY'
-import json, os, sys, zipfile
+import hashlib, json, os, sys, zipfile
 dist, bundle, version, target, ext, *mods = sys.argv[1:]
 def zipdir(src, out):
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -56,7 +56,9 @@ for m in mods:
         info.external_attr = 0o755 << 16
         info.compress_type = zipfile.ZIP_DEFLATED
         z.writestr(info, open(f"target/{target}/release/lite-{m}{ext}", "rb").read())
-    index["modules"].append({"id": m, "version": version, "file": name})
+    # 허브가 설치 전에 확인하는 해시(옮기다 깨진 패키지를 실행 파일로 풀지 않도록)
+    digest = hashlib.sha256(open(os.path.join(dist, "packages", name), "rb").read()).hexdigest()
+    index["modules"].append({"id": m, "version": version, "file": name, "sha256": digest})
 json.dump(index, open(os.path.join(dist, "packages", "index.json"), "w"), indent=2, ensure_ascii=False)
 PY
 

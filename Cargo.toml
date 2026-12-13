@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/suite-core", "crates/suite-ui", "apps/*"]
+members = ["crates/suite-core", "crates/suite-ui", "crates/suite-image", "apps/*"]
 # 플레이어는 OpenGL(glow) 렌더러를 켜야 해서 따로 빌드한다(기능 통합으로 다른 모듈이 바뀌지 않게).
 exclude = ["apps/player"]
 
@@ -12,6 +12,7 @@ license = "MIT"
 [workspace.dependencies]
 suite-core = { path = "crates/suite-core" }
 suite-ui = { path = "crates/suite-ui" }
+suite-image = { path = "crates/suite-image" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
@@ -22,8 +23,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 eframe = "0.38"
 egui = "0.38"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "ico", "rayon"] }
-zip = { version = "9", default-features = false, features = ["deflate", "aes-crypto", "bzip2", "time"] }
-sevenz-rust2 = { version = "0.28", features = ["compress", "aes256"] }
+zip = { version = "9", default-features = false, features = ["deflate", "deflate64", "aes-crypto", "bzip2", "lzma", "xz", "ppmd", "legacy-zip", "time"] }
+sevenz-rust2 = { version = "0.28", features = ["compress", "aes256", "deflate"] }
 flate2 = "1"
 tar = "0.4"
 lopdf = { version = "0.48", default-features = false }
@@ -32,10 +33,19 @@ kamadak-exif = "0.6"
 rayon = "1"
 fast_image_resize = { version = "6", features = ["image"] }
 webp = "0.3"
+moxcms = "0.8"
+mozjpeg-rs = "0.9"
+libdeflater = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
 ureq = "3"
 rfd = "0.18"
 winreg = "0.55"
+
+# 테스트가 실제 코덱(LZMA·mozjpeg·oxipng 등)을 돌린다. 외부 크레이트까지 최적화 없이 빌드하면
+# 테스트가 몇 분씩 걸리므로, 디버그 빌드에서도 의존성만 최적화한다(우리 코드는 그대로 디버그).
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
 
 [profile.release]
 # 배포 크기를 줄이기 위해 기본은 크기 최적화(s), 실제 계산을 많이 하는 코덱·압축·해시 크레이트만 속도 최적화(3)
@@ -46,23 +56,54 @@ strip = true
 panic = "abort"
 
 [profile.release.package]
+# 압축·풀기 (flate2의 실제 구현은 zlib-rs다)
+zlib-rs = { opt-level = 3 }
+flate2 = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+deflate64 = { opt-level = 3 }
+lzma-rust2 = { opt-level = 3 }
+sevenz-rust2 = { opt-level = 3 }
+ppmd-rust = { opt-level = 3 }
+bzip2 = { opt-level = 3 }
+libbz2-rs-sys = { opt-level = 3 }
+ruzstd = { opt-level = 3 }
+zip = { opt-level = 3 }
+tar = { opt-level = 3 }
+unrar_sys = { opt-level = 3 }
+crc32fast = { opt-level = 3 }
+simd-adler32 = { opt-level = 3 }
+adler2 = { opt-level = 3 }
+# 암호·해시
+aes = { opt-level = 3 }
+sha1 = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+hmac = { opt-level = 3 }
+pbkdf2 = { opt-level = 3 }
+cbc = { opt-level = 3 }
+blake3 = { opt-level = 3 }
+# 이미지
 image = { opt-level = 3 }
 zune-jpeg = { opt-level = 3 }
 zune-core = { opt-level = 3 }
 png = { opt-level = 3 }
-fdeflate = { opt-level = 3 }
 image-webp = { opt-level = 3 }
 gif = { opt-level = 3 }
+weezl = { opt-level = 3 }
 tiff = { opt-level = 3 }
+fax = { opt-level = 3 }
 fast_image_resize = { opt-level = 3 }
 libwebp-sys = { opt-level = 3 }
-miniz_oxide = { opt-level = 3 }
-flate2 = { opt-level = 3 }
-lzma-rust2 = { opt-level = 3 }
-sevenz-rust2 = { opt-level = 3 }
-bzip2 = { opt-level = 3 }
-zip = { opt-level = 3 }
-aes = { opt-level = 3 }
-crc32fast = { opt-level = 3 }
-blake3 = { opt-level = 3 }
+mozjpeg-rs = { opt-level = 3 }
+oxipng = { opt-level = 3 }
+libdeflater = { opt-level = 3 }
+libdeflate-sys = { opt-level = 3 }
+moxcms = { opt-level = 3 }
+quantette = { opt-level = 3 }
+quantizr = { opt-level = 3 }
+palette = { opt-level = 3 }
+wide = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+tiny-skia-path = { opt-level = 3 }
+# PDF
 lopdf = { opt-level = 3 }

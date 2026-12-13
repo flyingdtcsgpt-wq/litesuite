@@ -70,7 +70,7 @@ pub fn won(v: i64) -> String {
     let s = v.unsigned_abs().to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -253,13 +253,16 @@ impl Form {
     }
 }
 
+/// 한 달 합계: (월, 수입, 지출)
+type MonthTotal = (u32, i64, i64);
+
 pub struct LedgerView {
     root: PathBuf,
     cur: Month,
     mode: Mode,
     form: Form,
     filter: String,
-    year_cache: Option<(i32, Vec<(u32, i64, i64)>)>,
+    year_cache: Option<(i32, Vec<MonthTotal>)>,
     conflicts: Vec<PathBuf>,
     msg: Option<String>,
 }

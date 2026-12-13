@@ -15,7 +15,9 @@ zip.workspace = true
 flate2.workspace = true
 tar.workspace = true
 sevenz-rust2.workspace = true
-ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
+# win-system-proxy: Windows "프록시 설정"(사내망)을 따른다. 환경 변수(HTTPS_PROXY)는 어느 OS에서나 따른다.
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip", "win-system-proxy"] }
+sha2 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true

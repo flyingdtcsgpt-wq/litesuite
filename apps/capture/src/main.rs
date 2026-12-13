@@ -2,13 +2,7 @@
 //! 영역·창·전체 화면·스크롤 캡처, 표시(펜·형광펜·도형·화살표·글자·번호)·모자이크·자르기,
 //! 클립보드 복사·저장, 화면 글자 읽기(OCR: Windows 내장 엔진, 다른 OS는 Tesseract).
 //!
-//! lite-capture                         처음 화면
-//! lite-capture --region|--window|--full|--scroll|--ocr [--delay 초]
-//!                                      바로 찍기(바로 가기 키에 붙여 쓰기 좋음)
-//! lite-capture 이미지파일               이미지를 열어 편집
-//! lite-capture grab 출력.png [--delay 초]   창 없이 전체 화면을 파일로
-//! lite-capture ocr 이미지 [--lang 태그]     이미지의 글자를 읽어 출력
-//! lite-capture langs                    글자 인식 언어 목록
+//! 사용법은 [`USAGE`] 하나로 관리한다(`lite-capture --help`로 같은 글이 나온다).
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -66,7 +60,22 @@ fn cli(cmd: &str, rest: Vec<String>) -> Result<()> {
     Ok(())
 }
 
+const USAGE: &str = "\
+lite-capture — LiteSuite 화면 캡처
+
+  lite-capture                           처음 화면
+  lite-capture --region|--window|--full|--scroll|--ocr [--delay 초]
+                                         바로 찍기(바로 가기 키에 붙여 쓰기 좋다)
+  lite-capture 그림파일                    그림을 열어 표시·모자이크 넣기
+
+창 없이(명령줄):
+  lite-capture grab 화면.png [--delay 초]   전체 화면을 파일로
+  lite-capture ocr 그림 [--lang ko]        그림의 글자를 읽어 출력
+  lite-capture langs                      글자 인식 언어 목록
+";
+
 fn main() {
+    suite_core::help_if_asked("lite-capture", USAGE);
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if let Some(cmd) = raw.first().filter(|c| matches!(c.as_str(), "grab" | "ocr" | "langs")).cloned() {
         suite_core::attach_console();

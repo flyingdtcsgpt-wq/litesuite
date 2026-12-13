@@ -44,6 +44,8 @@ pub fn load_bytes(bytes: &[u8], password: Option<&str>) -> Result<Document> {
         None => Document::load_mem(bytes),
     };
     match r {
+        // 열기 암호가 걸린 파일을 암호 없이 읽으면 오류가 아니라 "아직 잠긴" 문서(0쪽)가 나온다
+        Ok(d) if d.is_encrypted() => Err(NeedPassword.into()),
         Ok(d) => Ok(d),
         Err(lopdf::Error::InvalidPassword) | Err(lopdf::Error::Decryption(_)) => Err(NeedPassword.into()),
         Err(e) => Err(anyhow!("PDF를 읽을 수 없습니다: {e}")),
@@ -179,6 +181,11 @@ pub fn compose_annotated(sources: &[&Document], picks: &[Pick], annots: &HashMap
     let catalog = out.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
     out.trailer.set("Root", catalog);
     out.prune_objects();
+    // 같은 서식으로 만든 PDF 여러 개를 이어 붙이면 글꼴·로고·색 프로필이 파일마다 따로 들어온다.
+    // 내용이 같은 것은 하나만 남긴다(같은 파일을 세 번 붙인 표본이 4.2MB → 1.4MB).
+    if sources.len() > 1 {
+        crate::shrink::dedup_streams(&mut out);
+    }
     out.renumber_objects();
     out.compress();
     Ok(out)
@@ -426,6 +433,29 @@ mod tests {
         assert_eq!(parse_ranges("8-", 10).unwrap(), vec![8, 9, 10]);
         assert_eq!(parse_ranges("3-1", 10).unwrap(), vec![3, 2, 1]);
         assert!(parse_ranges("11", 10).is_err());
+    }
+
+    /// qpdf로 만든 표본: 열기 암호 "user", 권한 암호 "owner".
+    #[test]
+    fn locked_files_ask_for_the_password() {
+        for (name, bytes) in [
+            ("AES-256", &include_bytes!("../tests/fixtures/locked_aes256.pdf")[..]),
+            ("RC4-128", &include_bytes!("../tests/fixtures/locked_rc4.pdf")[..]),
+        ] {
+            // 암호 없이: 0쪽짜리 문서가 아니라 "암호 필요"여야 한다
+            let e = load_bytes(bytes, None).unwrap_err();
+            assert!(e.downcast_ref::<NeedPassword>().is_some(), "{name}: {e:#}");
+            let e = load_bytes(bytes, Some("wrong")).unwrap_err();
+            assert!(e.downcast_ref::<NeedPassword>().is_some(), "{name}: {e:#}");
+            for pw in ["user", "owner"] {
+                let d = load_bytes(bytes, Some(pw)).unwrap_or_else(|e| panic!("{name} {pw}: {e:#}"));
+                assert_eq!(page_count(&d), 2, "{name} {pw}");
+            }
+        }
+        // 열기 암호가 없는 문서(인쇄·복사 제한만 있는 것)는 그냥 열린다
+        let d = load_bytes(include_bytes!("../tests/fixtures/owner_only.pdf"), None).unwrap();
+        assert_eq!(page_count(&d), 2);
+        assert!(d.was_encrypted());
     }
 
     #[test]

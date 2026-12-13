@@ -9,6 +9,8 @@ eframe.workspace = true
 egui.workspace = true
 anyhow.workspace = true
 pulldown-cmark.workspace = true
+# GPU 장치를 창보다 먼저 만들 때 쓴다(eframe이 이미 쓰는 크레이트)
+pollster = "1"
 
 [target.'cfg(windows)'.dependencies]
 rfd.workspace = true

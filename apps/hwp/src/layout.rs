@@ -519,8 +519,8 @@ fn column_bounds(t: &Table, cols: usize, width: f32) -> Vec<f32> {
         let x0 = b[i].unwrap_or(0.0);
         let j = (i + 1..=cols).find(|&j| b[j].is_some()).unwrap_or(cols);
         let x1 = b[j].unwrap_or(x0);
-        for k in i..=j {
-            xs[k] = x0 + (x1 - x0) * (k - i) as f32 / (j - i) as f32;
+        for (k, x) in xs[i..=j].iter_mut().enumerate() {
+            *x = x0 + (x1 - x0) * k as f32 / (j - i) as f32;
         }
         i = j;
     }

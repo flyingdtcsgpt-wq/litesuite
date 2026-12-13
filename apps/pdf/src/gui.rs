@@ -5,9 +5,12 @@ use crate::annot::PageGeom;
 use crate::annot_ui::AnnotUi;
 use crate::ops::{self, Pick};
 use crate::render;
+use crate::shrink;
 use pdfium_render::prelude::PdfDocument;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::{mpsc, Arc};
 use suite_core::settings;
 use suite_ui::{dialog, egui, Toast};
 
@@ -41,8 +44,26 @@ pub fn run(start: Start) {
 struct Source {
     name: String,
     path: Option<PathBuf>,
+    /// 파일 크기(용량 줄이기의 기준)
+    size: u64,
     doc: lopdf::Document,
     view: Option<PdfDocument<'static>>,
+}
+
+/// 용량 줄이기 선택지: (이름, 설명, 설정)
+const SHRINK_PRESETS: [(&str, &str, shrink::Options); 4] = [
+    ("화면용", "가장 작게. 메일·메신저로 보낼 때 (110 DPI, 품질 60)", shrink::Options::SCREEN),
+    ("보통", "화면과 일반 인쇄 (150 DPI, 품질 75)", shrink::Options::NORMAL),
+    ("인쇄용", "화질 우선 (300 DPI, 품질 85)", shrink::Options::PRINT),
+    ("화질 그대로", "이미지는 손대지 않고 구조 정리와 무손실 재압축만", shrink::Options::LOSSLESS),
+];
+
+/// 뒤에서 도는 용량 줄이기 작업.
+struct ShrinkJob {
+    path: PathBuf,
+    progress: Arc<shrink::Progress>,
+    /// 저장했는지(작아지지 않았으면 false)와 결과
+    rx: mpsc::Receiver<anyhow::Result<(bool, shrink::Report)>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -75,6 +96,9 @@ struct App {
     /// 주석(형광펜·펜·도형·글자·서명)
     au: AnnotUi,
     geoms: HashMap<(usize, u32), Option<PageGeom>>,
+    /// 용량 줄이기 창에서 고른 선택지(창이 열려 있을 때만 Some)
+    shrink_choice: Option<usize>,
+    shrink_job: Option<ShrinkJob>,
 }
 
 impl App {
@@ -99,6 +123,8 @@ impl App {
             is_new: false,
             au: AnnotUi::new(),
             geoms: HashMap::new(),
+            shrink_choice: None,
+            shrink_job: None,
         };
         match start {
             Start::Open(files) => {
@@ -125,10 +151,11 @@ impl App {
 
     fn add_source(&mut self, name: String, path: Option<PathBuf>, bytes: Vec<u8>, password: Option<&str>) -> anyhow::Result<()> {
         let doc = ops::load_bytes(&bytes, password)?;
+        let size = bytes.len() as u64;
         let view = if self.engine_error.is_none() { render::open_bytes(bytes, password).ok() } else { None };
         let idx = self.sources.len();
         let n = ops::page_count(&doc);
-        self.sources.push(Source { name, path, doc, view });
+        self.sources.push(Source { name, path, size, doc, view });
         self.pages.extend(ops::all_picks(idx, n));
         self.selected.resize(self.pages.len(), false);
         Ok(())
@@ -239,6 +266,118 @@ impl App {
                 self.toast.show(ctx, format!("저장: {}", path.display()));
             }
             Err(e) => self.toast.show(ctx, format!("저장 실패: {e:#}")),
+        }
+    }
+
+    /// 줄일 문서와 견줄 기준 크기.
+    ///
+    /// 연 파일을 손대지 않았으면 그 파일 그대로(책갈피·링크·양식이 남는다), 편집했으면 지금 상태로
+    /// 저장했을 때의 문서를 쓴다.
+    fn shrink_source(&self) -> anyhow::Result<(lopdf::Document, u64)> {
+        if let [one] = self.sources.as_slice() {
+            let untouched = !self.dirty
+                && !self.is_new
+                && self.saved_path.is_none()
+                && one.path.is_some()
+                && self.au.count() == 0
+                && self.pages.len() as u32 == ops::page_count(&one.doc)
+                && self.pages.iter().enumerate().all(|(i, p)| p.page == i as u32 + 1 && p.rotate == 0);
+            if untouched {
+                return Ok((one.doc.clone(), one.size));
+            }
+        }
+        let mut doc = self.compose(&self.pages)?;
+        let before = ops::to_bytes(&mut doc)?.len() as u64;
+        Ok((doc, before))
+    }
+
+    fn start_shrink(&mut self, ctx: &egui::Context, o: shrink::Options) {
+        self.au.commit_text();
+        let Some(path) = dialog::save_file(&self.default_name("_작게"), &[("PDF", &["pdf"])]) else { return };
+        let path = if suite_core::fsutil::ext_lower(&path) == "pdf" { path } else { path.with_extension("pdf") };
+        let (doc, before) = match self.shrink_source() {
+            Ok(v) => v,
+            Err(e) => {
+                self.toast.show(ctx, format!("용량 줄이기 실패: {e:#}"));
+                return;
+            }
+        };
+        let progress = Arc::new(shrink::Progress::default());
+        let (tx, rx) = mpsc::channel();
+        let (p, out, ctx2) = (progress.clone(), path.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let r = shrink::shrink(doc, before, &o, &p).and_then(|(bytes, rep)| match bytes {
+                Some(b) => suite_core::fsutil::atomic_write(&out, &b).map(|_| (true, rep)),
+                None => Ok((false, rep)),
+            });
+            let _ = tx.send(r);
+            ctx2.request_repaint();
+        });
+        self.shrink_job = Some(ShrinkJob { path, progress, rx });
+    }
+
+    /// 용량 줄이기: 선택 창 → 진행 창 → 결과 알림.
+    fn shrink_modal(&mut self, ctx: &egui::Context) {
+        if let Some(job) = &self.shrink_job {
+            match job.rx.try_recv() {
+                Ok(r) => {
+                    let name = job.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    self.toast.show(ctx, match r {
+                        Ok((true, rep)) => format!("저장: {name} — {}", rep.summary()),
+                        Ok((false, _)) => "더 줄일 수 없습니다(이미 충분히 작음). 저장하지 않았습니다.".into(),
+                        Err(e) => format!("용량 줄이기: {e:#}"),
+                    });
+                    self.shrink_job = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.toast.show(ctx, "용량 줄이기가 중간에 멈췄습니다");
+                    self.shrink_job = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    let (done, total) = (job.progress.done.load(Ordering::Relaxed), job.progress.total.load(Ordering::Relaxed));
+                    egui::Modal::new(egui::Id::unique("pdfshrinking")).show(ctx, |ui| {
+                        ui.heading("용량 줄이는 중…");
+                        if total > 0 && done < total {
+                            ui.label(format!("이미지 다시 압축 {done} / {total}"));
+                            ui.add(egui::ProgressBar::new(done as f32 / total as f32).desired_width(280.0));
+                        } else {
+                            ui.label("정리해서 저장하는 중…");
+                            ui.add(egui::ProgressBar::new(1.0).desired_width(280.0));
+                        }
+                        if ui.button("취소").clicked() {
+                            job.progress.cancel.store(true, Ordering::Relaxed);
+                        }
+                    });
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+            return;
+        }
+        let Some(choice) = &mut self.shrink_choice else { return };
+        let (mut go, mut cancel) = (false, false);
+        egui::Modal::new(egui::Id::unique("pdfshrink")).show(ctx, |ui| {
+            ui.heading("용량 줄여 저장");
+            ui.add_space(4.0);
+            for (i, (name, hint, _)) in SHRINK_PRESETS.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.radio_value(choice, i, *name);
+                    ui.weak(*hint);
+                });
+            }
+            ui.add_space(4.0);
+            ui.weak("사진·스캔 이미지만 줄입니다. 글자와 벡터 그림은 그대로이고, 원본 파일은 바뀌지 않습니다.");
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                go = ui.button("저장할 곳 고르기…").clicked();
+                cancel = ui.button("취소").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+            });
+        });
+        if go {
+            let o = SHRINK_PRESETS[(*choice).min(SHRINK_PRESETS.len() - 1)].2;
+            self.shrink_choice = None;
+            self.start_shrink(ctx, o);
+        } else if cancel {
+            self.shrink_choice = None;
         }
     }
 
@@ -358,7 +497,7 @@ impl suite_ui::eframe::App for App {
             if self.dirty { "● " } else { "" },
             self.saved_path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.default_name(""))
         );
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        suite_ui::set_title(&ctx, &title);
 
         self.toolbar(ui);
         if !self.pages.is_empty() {
@@ -386,6 +525,7 @@ impl suite_ui::eframe::App for App {
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::from_gray(60))).show(ui, |ui| self.page_view(ui));
         self.password_modal(&ctx);
+        self.shrink_modal(&ctx);
         if self.au.changed {
             self.au.changed = false;
             self.dirty = true;
@@ -489,6 +629,10 @@ impl App {
                             self.saved_path = Some(p);
                             self.dirty = false;
                         }
+                        ui.close();
+                    }
+                    if ui.add_enabled(!self.pages.is_empty() && self.shrink_job.is_none(), egui::Button::new("용량 줄여 저장…")).clicked() {
+                        self.shrink_choice = Some(1);
                         ui.close();
                     }
                 });

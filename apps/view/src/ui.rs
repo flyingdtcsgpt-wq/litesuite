@@ -6,7 +6,15 @@ use loader::State;
 impl suite_ui::eframe::App for Viewer {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut suite_ui::eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.loader.max_side = ctx.input(|i| i.max_texture_side as u32).clamp(2048, 16384);
+        let max_side = ctx.input(|i| i.max_texture_side as u32).clamp(2048, 16384);
+        // 미리보기는 모니터의 긴 변에 맞춘다: 전체 화면으로 봐도 1:1보다 흐려지지 않는 가장 작은 크기
+        let ppp = ctx.pixels_per_point();
+        let preview_side = ctx
+            .input(|i| i.viewport().monitor_size)
+            .map(|m| (m.x.max(m.y) * ppp).round() as u32)
+            .unwrap_or(1920)
+            .clamp(1280, 4096)
+            .min(max_side);
 
         let dropped = suite_ui::dropped_files(&ctx);
         if !dropped.is_empty() {
@@ -19,22 +27,23 @@ impl suite_ui::eframe::App for Viewer {
             let n = self.list.len();
             let next = self.list[(self.index + 1) % n].clone();
             let prev = self.list[(self.index + n - 1) % n].clone();
-            self.loader.request(&cur, &ctx);
-            self.loader.request(&next, &ctx);
-            self.loader.request(&prev, &ctx);
-            self.loader.retain(&[&cur, &next, &prev]);
+            self.loader.want(&[&cur, &next, &prev], &ctx, preview_side, max_side);
 
-            if self.texture.as_ref().map(|(p, _)| p != &cur).unwrap_or(true) {
+            // 다른 사진으로 넘어가면 앞 사진의 텍스처(확대했다면 원본 크기)를 바로 돌려준다
+            if self.texture.as_ref().is_some_and(|t| t.path != cur) {
+                self.texture = None;
+            }
+            if self.texture.is_none() {
                 if let Some(d) = self.loader.get(&cur) {
-                    let tex = suite_ui::texture_from_rgba(&ctx, "image", d.rgba.width(), d.rgba.height(), d.rgba.as_raw());
-                    self.texture = Some((cur.clone(), tex));
+                    let tex = ctx.load_texture("image", d.image.clone(), egui::TextureOptions::LINEAR);
+                    self.texture = Some(Shown { path: cur.clone(), tex, full: d.is_full() });
                     let title = format!(
                         "{} ({}/{}) — LiteSuite 이미지 뷰어",
                         cur.file_name().unwrap_or_default().to_string_lossy(),
                         self.index + 1,
                         n
                     );
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+                    suite_ui::set_title(&ctx, &title);
                 }
             }
         }
@@ -203,8 +212,9 @@ impl Viewer {
                 return;
             }
         };
-        let Some((_, tex)) = &self.texture else { return };
-        let tex_id = tex.id();
+        if self.texture.is_none() {
+            return;
+        }
 
         let rotated = self.quarter_turns % 2 == 1;
         let (ow, oh) = if rotated { (decoded.orig_h, decoded.orig_w) } else { (decoded.orig_w, decoded.orig_h) };
@@ -237,6 +247,16 @@ impl Viewer {
             self.zoom = if self.zoom == Zoom::Fit { Zoom::Scale(1.0) } else { Zoom::Fit };
             self.pan = egui::Vec2::ZERO;
         }
+
+        // 미리보기가 늘어나 보일 만큼 확대했을 때만 원본 해상도를 올린다. 풀리는 동안은 미리보기를 그대로 보여 준다.
+        if self.texture.as_ref().is_some_and(|t| !t.full) && scale * ui.ctx().pixels_per_point() > decoded.ratio() * 1.01 {
+            self.loader.request_full(&cur);
+            if let Some(img) = self.loader.take_full(&cur) {
+                let tex = ui.ctx().load_texture("image-full", img, egui::TextureOptions::LINEAR);
+                self.texture = Some(Shown { path: cur.clone(), tex, full: true });
+            }
+        }
+        let Some(tex_id) = self.texture.as_ref().map(|t| t.tex.id()) else { return };
 
         let size = egui::vec2(ow * scale, oh * scale);
         if !self.crop_mode && resp.dragged() {
@@ -282,9 +302,9 @@ impl Viewer {
         self.zoom = Zoom::Scale(new_scale);
     }
 
-    /// 자르기 영역 드래그. 영역은 "회전 후 표시용 이미지 픽셀" 좌표로 저장.
+    /// 자르기 영역 드래그. 영역은 "회전한 뒤의 원본 픽셀" 좌표로 저장한다.
     fn crop_ui(&mut self, ui: &egui::Ui, resp: &egui::Response, painter: &egui::Painter, dest: egui::Rect, d: &loader::Decoded) {
-        let (dw, dh) = if self.quarter_turns % 2 == 1 { (d.rgba.height(), d.rgba.width()) } else { (d.rgba.width(), d.rgba.height()) };
+        let (dw, dh) = if self.quarter_turns % 2 == 1 { (d.orig_h, d.orig_w) } else { (d.orig_w, d.orig_h) };
         let to_img = |p: egui::Pos2| {
             let x = ((p.x - dest.min.x) / dest.width()).clamp(0.0, 1.0) * dw as f32;
             let y = ((p.y - dest.min.y) / dest.height()).clamp(0.0, 1.0) * dh as f32;
@@ -312,11 +332,10 @@ impl Viewer {
             painter.rect_filled(egui::Rect::from_min_max(egui::pos2(dest.min.x, sr.min.y), egui::pos2(sr.min.x, sr.max.y)), 0.0, shade);
             painter.rect_filled(egui::Rect::from_min_max(egui::pos2(sr.max.x, sr.min.y), egui::pos2(dest.max.x, sr.max.y)), 0.0, shade);
             painter.rect_stroke(sr, 0.0, egui::Stroke::new(1.5, egui::Color32::from_rgb(240, 190, 80)), egui::StrokeKind::Middle);
-            let sx = d.orig_w as f32 / d.rgba.width() as f32;
             painter.text(
                 sr.left_top() + egui::vec2(4.0, -4.0),
                 egui::Align2::LEFT_BOTTOM,
-                format!("{:.0} × {:.0}", r.width() * sx, r.height() * sx),
+                format!("{:.0} × {:.0}", r.width(), r.height()),
                 egui::FontId::proportional(13.0),
                 egui::Color32::WHITE,
             );

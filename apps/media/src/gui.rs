@@ -208,7 +208,7 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
         // 미리보기 장면: 위치가 멈추고 잠시 뒤에 하나만 요청
-        if let Some((path, at, rgba)) = self.preview_rx.try_recv().ok() {
+        if let Ok((path, at, rgba)) = self.preview_rx.try_recv() {
             self.preview_busy = false;
             if let Some(img) = rgba {
                 let tex = suite_ui::texture_from_rgba(ctx, "media-preview", img.width(), img.height(), img.as_raw());

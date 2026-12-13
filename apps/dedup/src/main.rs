@@ -2,12 +2,7 @@
 //! 내용이 같은 파일 찾기(크기→앞부분→전체 해시), 비슷한 이미지 찾기(차이 해시), 일괄 이름 바꾸기(미리보기·되돌리기).
 //! 지울 때는 OS 휴지통으로 보낸다(바로 지우지 않음).
 //!
-//! lite-dedup [폴더·파일...]                      창 열기(중복 찾기)
-//! lite-dedup --collect dups|rename 경로          탐색기 다중 선택 모으기
-//! lite-dedup dups <폴더...> [--min 크기] [--ext jpg,png] [--hidden]
-//! lite-dedup similar <폴더...> [--threshold 10]
-//! lite-dedup rename --template "{date}_{n}" [--find A --replace B] [--regex] [-i] [--start 1] [--dry-run] <파일...>
-//! lite-dedup undo                                 마지막 이름 바꾸기 되돌리기
+//! 사용법은 [`USAGE`] 하나로 관리한다(`lite-dedup --help`로 같은 글이 나온다).
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -129,7 +124,27 @@ fn cli(cmd: &str, rest: Vec<String>) -> Result<()> {
     Ok(())
 }
 
+const USAGE: &str = "\
+lite-dedup — LiteSuite 중복 파일·이름 정리
+
+  lite-dedup [폴더·파일...]                 창 열기(중복 찾기)
+
+창 없이(명령줄):
+  lite-dedup dups 폴더... [--min 10k] [--ext jpg,png] [--hidden]
+                                          내용이 같은 파일 묶음을 보여 준다(지우지는 않는다)
+  lite-dedup similar 폴더... [--threshold 10]
+                                          비슷한 그림 묶음(숫자가 작을수록 엄격)
+  lite-dedup rename --template \"여행_{n:3}_{taken:%Y%m%d}\" [--find A --replace B] [--regex] [-i]
+                    [--start 1] [--dry-run] 파일...
+                                          일괄 이름 바꾸기(--dry-run: 바꾸지 않고 결과만 보기)
+  lite-dedup undo                         마지막 이름 바꾸기 되돌리기
+
+탐색기 우클릭 메뉴용:
+  lite-dedup --collect dups|rename 경로
+";
+
 fn main() {
+    suite_core::help_if_asked("lite-dedup", USAGE);
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if let Some(cmd) = raw.first().filter(|c| matches!(c.as_str(), "dups" | "similar" | "rename" | "undo")).cloned() {
         suite_core::attach_console();

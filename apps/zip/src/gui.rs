@@ -47,6 +47,8 @@ type JobFn = Arc<dyn Fn(Option<String>, &Progress) -> anyhow::Result<JobDone> + 
 struct JobDone {
     message: String,
     reveal: Option<PathBuf>,
+    /// 사용자가 꼭 봐야 하는 알림(담지 못한 파일 등). 있으면 창을 저절로 닫지 않는다.
+    warnings: Vec<String>,
 }
 
 struct Job {
@@ -71,10 +73,28 @@ struct Browse {
     path: PathBuf,
     kind: Kind,
     entries: Vec<EntryInfo>,
+    /// 원본 크기 합계, 압축된 크기 합계(목록을 읽을 때 한 번만 센다)
+    totals: (u64, u64),
     password: Option<String>,
     filter: String,
+    /// 지금 검색어로 걸러 낸 줄 번호. 검색어가 바뀔 때만 다시 만든다(항목이 수만 개여도 프레임마다 훑지 않게).
+    shown: Option<(String, Vec<usize>)>,
     selected: Option<usize>,
     preview: Option<Preview>,
+    preview_job: Option<PreviewJob>,
+}
+
+/// 백그라운드에서 읽는 미리보기. 다른 항목을 누르거나 화면을 떠나면 버려지면서 읽기를 멈춘다.
+struct PreviewJob {
+    index: usize,
+    rx: std::sync::mpsc::Receiver<Preview>,
+    progress: Arc<Progress>,
+}
+
+impl Drop for PreviewJob {
+    fn drop(&mut self) {
+        self.progress.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 enum Preview {
@@ -154,6 +174,9 @@ struct App {
     screen: Screen,
     job: Option<Job>,
     result: Option<(bool, String, Option<PathBuf>)>,
+    /// 마지막 작업에서 담지 못한 파일 목록과, 그 목록 창을 띄워 두었는지
+    warnings: Vec<String>,
+    show_warnings: bool,
     prompt: Option<PasswordPrompt>,
     toast: Toast,
     pending_extract: Vec<(PathBuf, bool)>,
@@ -167,6 +190,8 @@ impl App {
             screen: Screen::Home,
             job: None,
             result: None,
+            warnings: vec![],
+            show_warnings: false,
             prompt: None,
             toast: Toast::default(),
             pending_extract: vec![],
@@ -194,14 +219,18 @@ impl App {
         };
         match archive::list(&path, password.as_deref()) {
             Ok(entries) => {
+                let totals = entries.iter().fold((0, 0), |t, e| (t.0 + e.size, t.1 + e.packed));
                 self.screen = Screen::Browse(Browse {
                     path,
                     kind,
                     entries,
+                    totals,
                     password,
                     filter: String::new(),
+                    shown: None,
                     selected: None,
                     preview: None,
+                    preview_job: None,
                 });
             }
             Err(e) => match archive::password_error(&e) {
@@ -228,6 +257,7 @@ impl App {
             Ok(JobDone {
                 message: format!("{}개 파일 ({}) 풀기 완료 → {}", st.files, human_size(st.bytes), st.dest.display()),
                 reveal: Some(st.dest),
+                warnings: vec![],
             })
         });
         (title, run)
@@ -235,6 +265,8 @@ impl App {
 
     fn start_job(&mut self, title: String, run: JobFn, password: Option<String>, close_on_success: bool) {
         self.result = None;
+        self.warnings.clear();
+        self.show_warnings = false;
         self.job = Some(Job::start(title, run, password, close_on_success));
     }
 
@@ -267,9 +299,12 @@ impl App {
         let job = self.job.take().unwrap();
         match job.handle.unwrap().join() {
             Ok(Ok(done)) => {
-                if job.close_on_success && self.pending_extract.is_empty() {
+                // 담지 못한 파일이 있으면 창을 닫지 않고 목록을 보여 준다
+                if job.close_on_success && self.pending_extract.is_empty() && done.warnings.is_empty() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
+                self.show_warnings = !done.warnings.is_empty();
+                self.warnings = done.warnings;
                 self.result = Some((true, done.message, done.reveal));
             }
             Ok(Err(e)) => match archive::password_error(&e) {
@@ -292,6 +327,9 @@ impl suite_ui::eframe::App for App {
         let ctx = ui.ctx().clone();
         self.handle_drop(suite_ui::dropped_files(&ctx));
         self.poll_job(&ctx);
+        if let Screen::Browse(b) = &mut self.screen {
+            b.poll_preview();
+        }
 
         // 탐색기 메뉴로 받은 풀기 작업을 하나씩 처리
         if self.job.is_none() && self.prompt.is_none() {
@@ -340,6 +378,7 @@ impl suite_ui::eframe::App for App {
         });
 
         self.password_modal(&ctx);
+        self.warnings_window(&ctx);
         suite_ui::drop_overlay(&ctx, "놓으면 열기(압축 파일) / 압축하기(일반 파일)");
         self.toast.ui(&ctx);
     }
@@ -351,6 +390,7 @@ enum Action {
     ExtractAuto,
     ExtractHere,
     ExtractTo,
+    Test,
     SaveEntry(String),
     Preview(usize),
     StartCompress,
@@ -360,7 +400,7 @@ impl App {
     fn apply(&mut self, a: Action, ctx: &egui::Context) {
         match a {
             Action::OpenDialog => {
-                if let Some(p) = dialog::pick_file(&[("압축 파일", &["zip", "7z", "rar", "tar", "gz", "tgz"])]) {
+                if let Some(p) = dialog::pick_file(&[("압축 파일", suite_core::catalog::ARCHIVE_EXTS)]) {
                     self.open_archive(p, None);
                 }
             }
@@ -384,22 +424,33 @@ impl App {
                 let (title, run) = App::extract_job(b.path.clone(), dest);
                 self.start_job(title, run, pw, false);
             }
+            Action::Test => {
+                let Screen::Browse(b) = &self.screen else { return };
+                let (path, pw) = (b.path.clone(), b.password.clone());
+                let title = format!("검사: {}", path.file_name().unwrap_or_default().to_string_lossy());
+                let run: JobFn = Arc::new(move |pw: Option<String>, p: &Progress| {
+                    let (files, bytes) = archive::test(&path, pw.as_deref(), p)?;
+                    Ok(JobDone { message: format!("이상 없음: 파일 {files}개, {}", human_size(bytes)), reveal: None, warnings: vec![] })
+                });
+                self.start_job(title, run, pw, false);
+            }
             Action::SaveEntry(name) => {
                 let Screen::Browse(b) = &self.screen else { return };
                 let file_name = name.rsplit('/').next().unwrap_or("file").to_string();
                 if let Some(dst) = dialog::save_file(&file_name, &[]) {
-                    let r = archive::read_entry(&b.path, &name, b.password.as_deref(), u64::MAX)
-                        .and_then(|bytes| Ok(std::fs::write(&dst, bytes)?));
-                    match r {
-                        Ok(()) => self.toast.show(ctx, format!("저장: {}", dst.display())),
-                        Err(e) => self.toast.show(ctx, format!("실패: {e:#}")),
-                    }
+                    // 메모리에 올리지 않고 디스크로 바로 흘려 쓴다(몇 GB짜리도 되고, 진행률·취소가 있다)
+                    let (path, pw) = (b.path.clone(), b.password.clone());
+                    let title = format!("꺼내기: {file_name}");
+                    let run: JobFn = Arc::new(move |pw: Option<String>, p: &Progress| {
+                        let n = archive::extract_entry(&path, &name, pw.as_deref(), &dst, p)?;
+                        Ok(JobDone { message: format!("{} 꺼냄 → {}", human_size(n), dst.display()), reveal: Some(dst.clone()), warnings: vec![] })
+                    });
+                    self.start_job(title, run, pw, false);
                 }
             }
             Action::Preview(i) => {
                 let Screen::Browse(b) = &mut self.screen else { return };
-                b.selected = Some(i);
-                b.preview = Some(make_preview(ctx, b, i));
+                b.start_preview(ctx, i);
             }
             Action::StartCompress => {
                 let Screen::Compress(c) = &self.screen else { return };
@@ -417,8 +468,13 @@ impl App {
                 };
                 let title = format!("압축: {}", out.file_name().unwrap_or_default().to_string_lossy());
                 let run: JobFn = Arc::new(move |_pw, p: &Progress| {
-                    let size = archive::compress(&sources, &out, &opts, p)?;
-                    Ok(JobDone { message: format!("압축 완료: {} ({})", out.display(), human_size(size)), reveal: Some(out.clone()) })
+                    let st = archive::compress(&sources, &out, &opts, p)?;
+                    let mut message = format!("압축 완료: {} ({}, 파일 {}개)", out.display(), human_size(st.size), st.files);
+                    if !st.skipped.is_empty() {
+                        message = format!("{}개는 담지 못함 · {message}", st.skipped.len());
+                    }
+                    let warnings = st.skipped.iter().map(|s| format!("{} — {}", s.name, s.reason)).collect();
+                    Ok(JobDone { message, reveal: Some(out.clone()), warnings })
                 });
                 let close = self.shell_mode;
                 self.start_job(title, run, None, close);
@@ -447,6 +503,9 @@ impl App {
                     if ui.button("다른 곳에…").clicked() {
                         action = Some(Action::ExtractTo);
                     }
+                    if ui.button("검사").on_hover_text("풀지 않고 끝까지 읽어 손상 여부를 확인합니다(CRC·암호 인증값)").clicked() {
+                        action = Some(Action::Test);
+                    }
                     ui.separator();
                     ui.label(format!("{} · {}개 항목", b.kind.label(), b.entries.len()));
                 }
@@ -462,19 +521,73 @@ impl App {
         let Some((ok, msg, reveal)) = self.result.clone() else { return };
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
-                let color = if ok { egui::Color32::from_rgb(80, 170, 100) } else { egui::Color32::LIGHT_RED };
-                ui.colored_label(color, if ok { "✔" } else { "✖" });
-                ui.add(egui::Label::new(msg).truncate());
-                if let Some(p) = &reveal {
-                    if ui.button("폴더 열기").clicked() {
-                        suite_ui::reveal(p);
+                let warned = ok && !self.warnings.is_empty();
+                let color = match (ok, warned) {
+                    (false, _) => egui::Color32::LIGHT_RED,
+                    (true, true) => egui::Color32::from_rgb(220, 160, 60),
+                    (true, false) => egui::Color32::from_rgb(80, 170, 100),
+                };
+                ui.colored_label(color, if !ok { "✖" } else if warned { "⚠" } else { "✔" });
+                // 오른쪽 단추들이 잘리지 않게 먼저 자리를 잡고, 남는 폭에 글을 넣는다
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("닫기").clicked() {
+                        self.result = None;
+                        self.show_warnings = false;
                     }
-                }
-                if ui.small_button("닫기").clicked() {
-                    self.result = None;
-                }
+                    if let Some(p) = &reveal {
+                        if ui.button("폴더 열기").clicked() {
+                            suite_ui::reveal(p);
+                        }
+                    }
+                    if warned && ui.button(format!("담지 못한 파일 {}개", self.warnings.len())).clicked() {
+                        self.show_warnings = true;
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(egui::Label::new(msg).truncate());
+                    });
+                });
             });
         });
+    }
+
+    /// 담지 못한 파일 목록. 압축은 끝났지만 빠진 것이 있다는 사실을 놓치지 않게 따로 띄운다.
+    fn warnings_window(&mut self, ctx: &egui::Context) {
+        if !self.show_warnings || self.warnings.is_empty() {
+            return;
+        }
+        let mut open = true;
+        let mut close = false;
+        egui::Window::new("담지 못한 파일")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(520.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(format!("압축은 끝났지만 아래 {}개는 읽을 수 없어 빠졌습니다.", self.warnings.len()));
+                ui.weak("다른 프로그램이 쓰는 파일이면 그 프로그램을 닫고 다시 압축하세요.");
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show_rows(
+                    ui,
+                    ui.text_style_height(&egui::TextStyle::Body),
+                    self.warnings.len(),
+                    |ui, rows| {
+                        for line in &self.warnings[rows] {
+                            ui.add(egui::Label::new(line).truncate());
+                        }
+                    },
+                );
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.button("목록 복사").clicked() {
+                        ui.ctx().copy_text(self.warnings.join("\n"));
+                    }
+                    close = ui.button("확인").clicked();
+                });
+            });
+        if !open || close {
+            self.show_warnings = false;
+        }
     }
 
     fn password_modal(&mut self, ctx: &egui::Context) {
@@ -526,7 +639,7 @@ fn home_ui(ui: &mut egui::Ui, action: &mut Option<Action>) {
             *action = Some(Action::CompressDialog);
         }
         ui.add_space(12.0);
-        ui.weak("지원: ZIP · 7Z · TAR · TAR.GZ (압축/해제) · RAR (해제)");
+        ui.weak("지원: ZIP · 7Z · TAR · TAR.GZ (압축/해제) · RAR · TAR.BZ2 · TAR.XZ · TAR.ZST · GZ/BZ2/XZ/ZST (해제)");
     });
 }
 
@@ -537,16 +650,16 @@ fn browse_ui(ui: &mut egui::Ui, b: &mut Browse, action: &mut Option<Action>) {
     ui.horizontal(|ui| {
         ui.label("🔍");
         ui.add(egui::TextEdit::singleline(&mut b.filter).hint_text("이름으로 거르기").desired_width(220.0));
-        let total: u64 = b.entries.iter().map(|e| e.size).sum();
-        let packed: u64 = b.entries.iter().map(|e| e.packed).sum();
-        ui.weak(format!("원본 {} · 압축 {}", human_size(total), human_size(packed)));
+        ui.weak(format!("원본 {} · 압축 {}", human_size(b.totals.0), human_size(b.totals.1)));
     });
     ui.separator();
 
-    let filter = b.filter.to_lowercase();
-    let visible: Vec<usize> = (0..b.entries.len())
-        .filter(|&i| filter.is_empty() || b.entries[i].name.to_lowercase().contains(&filter))
-        .collect();
+    if b.shown.as_ref().is_none_or(|(f, _)| *f != b.filter) {
+        let filter = b.filter.to_lowercase();
+        let rows = (0..b.entries.len()).filter(|&i| filter.is_empty() || b.entries[i].name.to_lowercase().contains(&filter)).collect();
+        b.shown = Some((b.filter.clone(), rows));
+    }
+    let visible: &[usize] = b.shown.as_ref().map(|(_, v)| v.as_slice()).unwrap_or_default();
 
     let preview_w = if b.preview.is_some() { 280.0 } else { 0.0 };
     if let Some(prev) = &b.preview {
@@ -605,8 +718,38 @@ fn browse_ui(ui: &mut egui::Ui, b: &mut Browse, action: &mut Option<Action>) {
         });
 }
 
-fn make_preview(ctx: &egui::Context, b: &Browse, i: usize) -> Preview {
-    let e = &b.entries[i];
+impl Browse {
+    /// 미리보기를 백그라운드에서 읽기 시작한다. 솔리드 7z는 앞 항목을 먼저 풀어야 해서 몇 초씩 걸릴 수 있는데,
+    /// 그동안 창이 멈추지 않게 하고, 다른 항목을 누르면 앞선 읽기는 그만둔다.
+    fn start_preview(&mut self, ctx: &egui::Context, i: usize) {
+        self.selected = Some(i);
+        self.preview = Some(Preview::Note("읽는 중…".into()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let progress = Progress::new();
+        let (ctx, path, entry, pw, p) = (ctx.clone(), self.path.clone(), self.entries[i].clone(), self.password.clone(), progress.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(make_preview(&ctx, &path, &entry, pw.as_deref(), &p));
+            ctx.request_repaint();
+        });
+        self.preview_job = Some(PreviewJob { index: i, rx, progress });
+    }
+
+    fn poll_preview(&mut self) {
+        let Some(job) = &self.preview_job else { return };
+        match job.rx.try_recv() {
+            Ok(pv) => {
+                if self.selected == Some(job.index) {
+                    self.preview = Some(pv);
+                }
+                self.preview_job = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.preview_job = None,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
+}
+
+fn make_preview(ctx: &egui::Context, path: &Path, e: &EntryInfo, password: Option<&str>, p: &Progress) -> Preview {
     let ext = suite_core::fsutil::ext_lower(Path::new(&e.name));
     let is_image = suite_core::catalog::IMAGE_EXTS.contains(&ext.as_str());
     let is_text = matches!(ext.as_str(), "txt" | "md" | "json" | "xml" | "csv" | "log" | "ini" | "yml" | "yaml" | "toml" | "html" | "css" | "js" | "py" | "rs" | "c" | "h" | "cpp" | "java" | "sh" | "bat");
@@ -617,7 +760,7 @@ fn make_preview(ctx: &egui::Context, b: &Browse, i: usize) -> Preview {
     if e.size > limit {
         return Preview::Note("파일이 커서 미리보기를 생략합니다".into());
     }
-    match archive::read_entry(&b.path, &e.name, b.password.as_deref(), limit) {
+    match archive::read_entry(path, &e.name, password, limit, p) {
         Err(err) => Preview::Note(format!("읽기 실패: {err:#}")),
         Ok(bytes) if is_text => {
             let text = match String::from_utf8(bytes) {
