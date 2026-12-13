@@ -330,6 +330,8 @@ impl Hub {
                             let (id, p2) = (e.id, prog.clone());
                             self.spawn(&ctx, &format!("{} 설치", e.name), Some(prog), move || Ok(engine::install(id, p2)?.display().to_string()));
                         }
+                    } else if e.members.is_empty() {
+                        ui.weak("OS에 설치하면 자동으로 찾습니다(아래 안내 참고)");
                     } else {
                         ui.weak(format!("수동 설치: {} 를 {} 에 넣으세요", e.file, e.install_dir().display()));
                     }

@@ -2606,6 +2606,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "lite-capture"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "chrono",
+ "dirs",
+ "image",
+ "serde",
+ "serde_json",
+ "suite-core",
+ "suite-ui",
+ "tiny-skia",
+ "ttf-parser",
+ "windows",
+ "windows-sys 0.61.2",
+ "x11rb",
+]
+
+[[package]]
 name = "lite-dedup"
 version = "0.1.0"
 dependencies = [

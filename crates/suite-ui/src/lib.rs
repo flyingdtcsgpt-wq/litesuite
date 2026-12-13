@@ -176,6 +176,7 @@ pub struct SendTarget {
 pub const SEND_TARGETS: &[SendTarget] = &[
     SendTarget { module: "view", sub: None, label: "이미지 뷰어로 열기" },
     SendTarget { module: "imgopt", sub: None, label: "이미지 최적화로 보내기" },
+    SendTarget { module: "capture", sub: None, label: "표시·모자이크 넣기" },
     SendTarget { module: "pdf", sub: Some("img2pdf"), label: "PDF로 묶기" },
     SendTarget { module: "pdf", sub: Some("merge"), label: "PDF 병합으로 보내기" },
     SendTarget { module: "zip", sub: Some("compress-gui"), label: "압축하기" },
@@ -244,6 +245,11 @@ impl Toast {
             .interactable(false)
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    // 가운데 정렬된 영역은 지난 프레임 너비로 줄바꿈되므로 글자 너비를 직접 정한다
+                    let natural = egui::WidgetText::from(self.text.as_str()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x;
+                    let max = ctx.content_rect().width() * 0.8;
+                    ui.set_min_width(natural.min(max));
+                    ui.set_max_width(max);
                     ui.label(&self.text);
                 });
             });

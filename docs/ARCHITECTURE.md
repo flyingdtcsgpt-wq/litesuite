@@ -23,6 +23,9 @@ apps/workspace      lite-workspace  문서·달력·마인드맵·가계부(평�
 apps/hwp            lite-hwp     hwp5.rs(OLE)·hwpx.rs(zip/XML) → model.rs → layout.rs(쪽 나누기) → 화면(gui.rs)·pdfout.rs
 apps/media          lite-media   ff.rs(ffprobe·인자 만들기·진행률) + gui.rs
 apps/player         lite-player  mpv.rs(libmpv 동적 로드·렌더 API) + gui.rs   ※ 별도 cargo 작업 공간
+apps/capture        lite-capture grab.rs(GDI·X11 화면/창 목록·휠 입력) + stitch.rs(스크롤 이어 붙이기) + render.rs(tiny-skia 주석 굽기)
+                                 + ocr.rs(Windows.Media.Ocr / Tesseract) + tiles.rs(큰 이미지 텍스처 나누기) + gui.rs
+apps/dedup          lite-dedup   scan.rs(크기→앞 64KB→전체 blake3) + similar.rs(dHash) + rename.rs(템플릿·두 단계 이름 바꾸기·되돌리기) + gui.rs
 scripts/package.sh  번들과 패키지 원본 만들기
 ```
 
@@ -131,16 +134,22 @@ packages/index.json
   출력은 `<이름>.작업중.<확장자>`에 쓰고 끝나면 이름을 바꾸므로, 취소하거나 실패해도 반쯤 된 파일이 남지 않습니다.
 - **플레이어:** 재생, 재생 목록, 자막(불러오기·선택·싱크), 소리 트랙, 구간 반복, 배속, 프레임 이동, 장면 저장, 이어 보기.
   스트리밍·라이브러리 관리·필터 편집은 하지 않습니다.
+- **화면 캡처:** 상주하지 않으므로 전역 단축키를 직접 잡지 않고, Windows 바로 가기 키 + `--region` 같은 인자로 대신합니다.
+  화면은 Windows GDI(BitBlt, DPI 인식 켬, 가상 화면 전체)·Linux X11(Wayland 전용 세션은 `grim`)·macOS `screencapture`로 찍습니다.
+  창을 숨긴 뒤 찍고, 찍어 둔 화면을 전체 화면 덮개로 보여 주며 고르게 합니다(창 경계는 DWM 확장 프레임 기준, 그림자 제외).
+  스크롤 캡처는 휠 입력을 보내고 앞뒤 화면의 행 해시를 비교해 겹친 만큼만 이어 붙입니다. 고정 머리글·바닥글은 한 번만 넣습니다.
+  주석은 모양 목록으로 들고 있다가 tiny-skia로 원본 위에 구워 내므로, 되돌리기가 원본을 잃지 않습니다.
+  OCR은 Windows 내장 엔진이 기본이고, Tesseract는 선택입니다. 동영상 녹화는 하지 않습니다.
+- **중복·이름 정리:** 지우기는 늘 OS 휴지통(또는 폴더로 옮기기)입니다. 묶음마다 하나는 반드시 남깁니다.
+  이름 바꾸기는 임시 이름을 거치는 두 단계로 해서 A↔B 맞바꾸기도 되고, 중간에 실패하면 되돌립니다. 최근 20번을 되돌릴 수 있습니다.
 
 ## 9. 다음 단계
 
 | 단계 | 모듈 | 준비된 것 |
 |---|---|---|
-| 1단계 남은 것 | PDF 주석·서명·형광펜 | PDFium 로드·렌더링, 페이지 뷰 |
-| 3단계 | 캡처+OCR | 카탈로그, handoff, 바구니, 이미지 최적화·PDF로 보내기 |
-| 3단계 | 중복 찾기·일괄 이름 바꾸기 | 카탈로그, blake3, 자연 정렬(`fsutil::natural_cmp`) |
+| 1단계 남은 것 | PDF 주석·서명·형광펜 | PDFium 로드·렌더링, 페이지 뷰, 캡처의 tiny-skia 주석 그리기(`apps/capture/src/render.rs`) |
 
-2단계(워크스페이스, HWP 뷰어, 미디어 변환, 미디어 플레이어)는 끝났습니다.
+2단계(워크스페이스, HWP 뷰어, 미디어 변환, 미디어 플레이어)와 3단계(화면 캡처·OCR, 중복·이름 정리)는 끝났습니다.
 
 새 모듈을 추가하는 절차:
 1. `apps/<id>`를 만들고 `suite_core::handoff::LaunchArgs::from_env()`로 입력을 받습니다.
@@ -158,6 +167,7 @@ GitHub 릴리스는 `releases/latest` API로 이름 앞뒤가 맞는 파일을 �
 | `pdfium` | pdfium.dll / libpdfium.so | engines → exe 폴더 |
 | `ffmpeg` | ffmpeg(.exe), ffprobe(.exe) | engines → exe 폴더 → PATH |
 | `mpv` | libmpv-2.dll / libmpv.so.2 | engines → exe 폴더 → 시스템 라이브러리 폴더 |
+| `tesseract` (선택) | tesseract(.exe) | engines → exe 폴더 → PATH → `Program Files\Tesseract-OCR`·Homebrew. OS 설치만 지원(언어 데이터가 따로 필요) |
 
 - 모듈은 엔진을 **실행하거나(FFmpeg) 동적 로드(PDFium, libmpv)** 할 뿐 링크하지 않습니다. 엔진이 없으면 해당 기능만 꺼지고,
   화면에 "허브에서 설치" 버튼이 나옵니다.

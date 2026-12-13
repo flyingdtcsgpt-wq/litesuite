@@ -95,7 +95,20 @@ pub const MPV: EngineDef = EngineDef {
     credit: "apt install libmpv2 등 OS 패키지로 설치하면 자동으로 찾습니다",
 };
 
-pub const ENGINES: &[EngineDef] = &[PDFIUM, FFMPEG, MPV];
+/// OCR(Windows는 기본 Windows 글자 인식을 먼저 쓰므로 선택 사항)
+pub const TESSERACT: EngineDef = EngineDef {
+    id: "tesseract", name: "Tesseract (글자 인식)", used_by: "화면 캡처 OCR",
+    file: if cfg!(windows) { "tesseract.exe" } else { "tesseract" },
+    source: Source::Manual,
+    members: &[],
+    credit: if cfg!(windows) {
+        "Windows는 기본 글자 인식을 쓰므로 없어도 됩니다. 쓰려면 UB-Mannheim Tesseract를 설치하세요"
+    } else {
+        "OS 패키지(apt install tesseract-ocr tesseract-ocr-kor / brew install tesseract tesseract-lang)로 설치"
+    },
+};
+
+pub const ENGINES: &[EngineDef] = &[PDFIUM, FFMPEG, MPV, TESSERACT];
 
 impl EngineDef {
     pub fn install_dir(&self) -> PathBuf {
@@ -115,9 +128,14 @@ impl EngineDef {
     pub fn locate_file(&self, file: &str) -> Option<PathBuf> {
         let paths = SuitePaths::get();
         let mut candidates = vec![self.install_dir().join(file), paths.exe_dir.join(file)];
-        if self.id == "ffmpeg" {
+        if self.id == "ffmpeg" || self.id == "tesseract" {
             if let Some(path) = std::env::var_os("PATH") {
                 candidates.extend(std::env::split_paths(&path).map(|d| d.join(file)));
+            }
+        }
+        if self.id == "tesseract" {
+            for d in [r"C:\Program Files\Tesseract-OCR", r"C:\Program Files (x86)\Tesseract-OCR", "/opt/homebrew/bin", "/usr/local/bin"] {
+                candidates.push(PathBuf::from(d).join(file));
             }
         }
         if self.id == "mpv" && cfg!(unix) {

@@ -6,7 +6,7 @@
 
 Rust와 egui로 만들었습니다. exe 하나가 10~12MB(zip으로 4~5MB) 정도이고, 설치 없이 폴더째 복사해서 씁니다.
 
-## 구현 현황 (1·2단계)
+## 구현 현황 (1·2·3단계)
 
 | 모듈 | exe | 상태 | 주요 기능 |
 |---|---|---|---|
@@ -20,9 +20,26 @@ Rust와 egui로 만들었습니다. exe 하나가 10~12MB(zip으로 4~5MB) 정�
 | HWP 뷰어 | `lite-hwp` | ✅ 2단계 | HWP(5.x)·HWPX 보기(표·병합·배경·각주·그림), 찾기, 텍스트 복사, PDF(글꼴 내장)·PNG·TXT로 내보내기. 편집 없음 |
 | 미디어 변환 | `lite-media` | ✅ 2단계 | MP4(H.264/H.265)·WebM·GIF·MP3·M4A·Opus·FLAC·WAV 변환, 무손실 자르기·이어붙이기, 음량 평준화, 잡음 제거, 오디오 추출 (FFmpeg) |
 | 미디어 플레이어 | `lite-player` | ✅ 2단계 | 영상·음악 재생, 재생 목록, 자막 불러오기·싱크, 구간 반복(A-B), 배속, 프레임 이동, 장면 저장, 이어 보기 (libmpv) |
+| 화면 캡처 | `lite-capture` | ✅ 3단계 | 영역·창·전체 화면·스크롤 캡처(돋보기, 창 자동 인식), 펜·형광펜·사각형·원·화살표·글자·번호·모자이크·자르기, 되돌리기, 클립보드·저장·보내기, 화면 글자 읽기(OCR) |
+| 중복·이름 정리 | `lite-dedup` | ✅ 3단계 | 내용이 같은 파일(크기→앞부분→전체 해시)·비슷한 이미지 찾아 휴지통으로, 일괄 이름 바꾸기(번호·날짜·찍은 날·찾아 바꾸기·정규식, 미리보기·되돌리기) |
 
-3단계(캡처+OCR, 중복 찾기·일괄 이름 바꾸기)는 카탈로그에만 등록되어 있고, 허브에서는 "준비 중"으로 보입니다.
-PDF 주석·서명·형광펜도 아직 만들지 않았습니다.
+PDF 주석·서명·형광펜은 아직 만들지 않았습니다.
+
+### 화면 캡처 쓰는 법
+
+- 처음 화면에서 [영역]·[창]·[전체 화면]·[스크롤]·[글자 읽기]를 누르면 창이 숨고 화면을 찍은 뒤 선택 화면이 뜹니다.
+  끌어서 영역을 고르고, 그냥 누르면 마우스 아래 창이 찍힙니다. Esc나 오른쪽 클릭은 취소입니다.
+- **스크롤 캡처**는 고른 영역에 마우스 휠을 자동으로 굴리며 이어 찍습니다. 끝에 닿거나 Esc를 누르면 멈춥니다.
+  고정된 머리글·바닥글은 한 번만 들어갑니다.
+- 찍은 뒤에는 편집기에서 표시를 넣습니다. 단축키는 P(펜)·H(형광펜)·R(사각형)·E(원)·A(화살표)·T(글자)·N(번호)·M(모자이크)·C(자르기),
+  Ctrl+Z/Y, Ctrl+C(복사), Ctrl+S(저장 폴더에 바로 저장), Ctrl+Shift+S(다른 이름으로)입니다.
+- **바로 가기 키**: 상주 프로그램이 없으므로 Windows 바로 가기 키를 씁니다.
+  `lite-capture.exe`의 바로 가기를 만들고, 대상 끝에 ` --region`(또는 `--window`, `--full`, `--scroll`, `--ocr`)을 붙입니다.
+  그다음 [속성 ▸ 바로 가기 키]에서 `Ctrl+Alt+A` 같은 키를 정합니다. 바로 가기는 시작 메뉴나 바탕 화면에 있어야 키가 동작합니다.
+- **글자 읽기(OCR)**: Windows 10/11은 내장 글자 인식을 씁니다. 한국어가 안 되면 [설정 ▸ 시간 및 언어 ▸ 언어 ▸ 한국어 ▸ 언어 옵션]에서
+  "광학 문자 인식"을 설치하세요. Tesseract가 설치되어 있으면 언어 목록에 함께 나옵니다.
+  Linux·macOS는 Tesseract를 씁니다(`apt install tesseract-ocr tesseract-ocr-kor`).
+- 이미지 뷰어의 [보내기 ▸ 표시·모자이크 넣기]나 탐색기 우클릭 **LiteSuite: 표시·모자이크 넣기**로 기존 이미지도 편집할 수 있습니다.
 
 ### 공용 엔진
 
@@ -33,6 +50,7 @@ PDF 주석·서명·형광펜도 아직 만들지 않았습니다.
 | PDFium | PDF 도구(미리보기), HWP 뷰어(PNG 내보내기) | bblanchon/pdfium-binaries | 약 5MB |
 | FFmpeg | 미디어 변환 | BtbN/FFmpeg-Builds (GPL) | 약 200MB(압축) |
 | libmpv | 미디어 플레이어 | shinchiro/mpv-winbuild-cmake | 약 30MB(압축) |
+| Tesseract (선택) | 화면 캡처 OCR | 직접 설치(UB-Mannheim). Windows는 내장 OCR이 있어 없어도 됨 | — |
 
 Linux·macOS에서는 FFmpeg와 libmpv를 시스템 패키지(예: `apt install ffmpeg libmpv2`)로 설치하면 그대로 찾아 씁니다.
 exe 옆에 `ffmpeg.exe`나 `libmpv-2.dll`을 직접 두어도 됩니다.
@@ -49,7 +67,7 @@ exe 옆에 `ffmpeg.exe`나 `libmpv-2.dll`을 직접 두어도 됩니다.
      Windows 10/11은 프로그램이 기본 앱을 직접 바꾸지 못하게 막습니다. 그래서 허브는 "기본 앱 설정 열기" 버튼만 제공합니다.
    - **동기화** 탭에서 클라우드 폴더를 지정합니다(예: OneDrive나 Dropbox 안의 `LiteSuite` 폴더).
 3. 탐색기에서 파일을 여러 개 고르고 우클릭 → **LiteSuite: 압축하기**, **여기에 풀기**, **PDF로 합치기**, **이미지 최적화**,
-   **미디어 변환**, **플레이어로 재생**을 씁니다.
+   **미디어 변환**, **플레이어로 재생**, **중복 파일 찾기**, **이름 일괄 바꾸기**를 씁니다.
 
 ### 예시 흐름
 
@@ -83,6 +101,14 @@ lite-hwp --to-pdf 결과.pdf 문서.hwp
 lite-hwp --to-txt - 문서.hwpx
 lite-hwp --to-png 출력폴더 문서.hwp 150
 lite-player 영상.mp4 자막.srt
+lite-capture --region                     (바로 영역 캡처: --window --full --scroll --ocr, --delay 3)
+lite-capture grab 화면.png [--delay 3]
+lite-capture ocr 캡처.png [--lang ko]
+lite-capture langs
+lite-dedup dups 사진폴더 [--min 10k] [--ext jpg,png]
+lite-dedup similar 사진폴더 [--threshold 10]
+lite-dedup rename --template "여행_{n:3}_{taken:%Y%m%d}" [--dry-run] *.jpg
+lite-dedup undo
 lite-hub sync [--scope settings|presets|workspace]
 lite-hub engine install pdfium|ffmpeg|mpv
 lite-hub module install imgopt --from \\서버\packages

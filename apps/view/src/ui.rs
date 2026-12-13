@@ -90,7 +90,7 @@ impl Viewer {
                 ui.separator();
                 let files: Vec<PathBuf> = self.current().cloned().into_iter().collect();
                 ui.menu_button("📤 보내기", |ui| {
-                    if let Some(msg) = suite_ui::send_to_menu(ui, "view", &files, &["imgopt", "pdf:img2pdf", "zip:compress-gui"]) {
+                    if let Some(msg) = suite_ui::send_to_menu(ui, "view", &files, &["imgopt", "capture", "pdf:img2pdf", "zip:compress-gui"]) {
                         self.toast.show(&ctx, msg);
                     }
                     ui.separator();

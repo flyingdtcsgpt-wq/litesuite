@@ -129,10 +129,11 @@ pub const MODULES: &[ModuleDef] = &[
         verbs: &[ShellVerb { key: "LiteSuite.Media", label: "LiteSuite: 미디어 변환", args: "--collect gui", exts: MEDIA_EXTS }],
     },
     ModuleDef {
-        id: "capture", exe: "lite-capture", name: "화면 캡처·OCR", area: Area::Convert, phase: 3, implemented: false,
+        id: "capture", exe: "lite-capture", name: "화면 캡처·OCR", area: Area::Convert, phase: 3, implemented: true,
         replaces: "알캡처",
-        summary: "영역·창·스크롤 캡처, 모자이크·주석, OCR",
-        sync: SyncPolicy::SettingsOnly, open_exts: &[], verbs: &[],
+        summary: "영역·창·전체·스크롤 캡처, 펜·도형·화살표·글자·번호·모자이크·자르기, 클립보드·저장, 화면 글자 읽기(OCR)",
+        sync: SyncPolicy::SettingsOnly, open_exts: &[],
+        verbs: &[ShellVerb { key: "LiteSuite.Annotate", label: "LiteSuite: 표시·모자이크 넣기", args: "", exts: IMAGE_EXTS }],
     },
     ModuleDef {
         id: "dedup", exe: "lite-dedup", name: "중복 파일·일괄 정리기", area: Area::Convert, phase: 3, implemented: true,
