@@ -51,6 +51,7 @@ lite-memo — LiteSuite 메모장(텍스트·마크다운, 그림·스케치·�
   Ctrl+N 새 메모 · Ctrl+S 저장 · Ctrl+E 미리보기 · Ctrl+F 찾기 · Ctrl+L 할 일(체크 상자)
   Ctrl+휠, Ctrl+= / Ctrl+-  글자 크기
   그림: 붙여 넣기(Ctrl+V)·끌어다 놓기 → 메모 옆 `첨부` 폴더에 저장되고 메모 안에 바로 보입니다
+        브라우저에서 끌어 오거나 복사한 그림은 아래에 출처(주소)도 같이 적습니다
   계산: 줄 끝에 = 를 치면 답이 보이고 Tab으로 적습니다 (예: 1200*3 + 4500 =)
 ";
 
@@ -104,6 +105,13 @@ struct Memo {
     calculator: tools::Calculator,
     /// 정리할지 묻는 중인 "쓰지 않는 첨부 파일" 목록
     cleanup: Option<Vec<PathBuf>>,
+    /// 뒤에서 내려받은 그림이 돌아오는 길
+    fetched: (std::sync::mpsc::Sender<tools::Fetched>, std::sync::mpsc::Receiver<tools::Fetched>),
+    /// 창에 끌어 놓은 것을 직접 받는 통로(브라우저의 그림과 출처까지 받으려고). 첫 프레임에 단다
+    #[cfg(windows)]
+    drops: Option<suite_note::grab::Drops>,
+    #[cfg(windows)]
+    drops_tried: bool,
 }
 
 impl Memo {
@@ -140,6 +148,11 @@ impl Memo {
             sketch_open: false,
             calculator: tools::Calculator::default(),
             cleanup: None,
+            fetched: std::sync::mpsc::channel(),
+            #[cfg(windows)]
+            drops: None,
+            #[cfg(windows)]
+            drops_tried: false,
         };
         m.refresh_list();
         m.start_sync();
@@ -255,8 +268,9 @@ impl Memo {
 }
 
 impl suite_ui::eframe::App for Memo {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut suite_ui::eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut suite_ui::eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.watch_drops(frame);
 
         // 동기화가 끝났으면 목록 갱신 + 편집 안 한 문서는 새로 읽기
         let st = self.sync_state.lock().unwrap().clone();
@@ -271,6 +285,7 @@ impl suite_ui::eframe::App for Memo {
         }
 
         self.take_dropped(&ctx);
+        self.take_fetched();
         self.take_pasted(&ctx);
         self.shortcuts(&ctx);
 
@@ -312,7 +327,7 @@ impl suite_ui::eframe::App for Memo {
             self.calculator_panel(ui);
         }
         egui::CentralPanel::default().show(ui, |ui| self.editor_area(ui));
-        suite_ui::drop_overlay(&ctx, "메모(.md·.txt)는 열고, 그림은 이 메모에 넣습니다");
+        suite_ui::drop_overlay_when(&ctx, self.drag_hovering(&ctx), "메모(.md·.txt)는 열고, 그림과 글은 이 메모에 넣습니다");
         self.toast.ui(&ctx);
     }
 

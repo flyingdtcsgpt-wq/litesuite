@@ -5,18 +5,76 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use suite_core::{fsutil, textdoc::Doc, SuitePaths};
 use suite_note::editor::Prefix;
+use suite_note::grab::{self, Offer, Pixels, Plan};
 use suite_note::{attach, calc, scan};
 use suite_ui::{dialog, egui};
+
+/// 뒤에서 내려받은 그림 한 장.
+pub(crate) struct Fetched {
+    /// 내려받기를 시작할 때 열려 있던 메모(그 메모의 첨부 폴더에 저장했다)
+    note: PathBuf,
+    url: String,
+    source: Option<String>,
+    saved: Result<PathBuf>,
+}
 
 impl Memo {
     // ───────────────────────── 넣기 ─────────────────────────
 
-    /// 끌어다 놓은 파일: 메모는 열고, 그림은 이 메모에 넣는다.
-    pub(crate) fn take_dropped(&mut self, ctx: &egui::Context) {
-        let files = suite_ui::dropped_files(ctx);
-        if files.is_empty() {
-            return;
+    /// 창의 끌어 놓기를 직접 받도록 단다(Windows). 브라우저에서 끌어 온 그림과 그 출처를 받으려면 필요하다.
+    /// 다른 운영체제에서는 창 라이브러리가 주는 파일 끌어 놓기만 쓴다.
+    pub(crate) fn watch_drops(&mut self, frame: &suite_ui::eframe::Frame) {
+        #[cfg(windows)]
+        if !std::mem::replace(&mut self.drops_tried, true) {
+            let ctx = self.ctx.clone();
+            self.drops = grab::Drops::install(frame, move || ctx.request_repaint());
         }
+        #[cfg(not(windows))]
+        let _ = frame;
+    }
+
+    /// 받을 수 있는 것을 창 위로 끌고 있는 중인가(안내 문구를 띄운다).
+    pub(crate) fn drag_hovering(&self, ctx: &egui::Context) -> bool {
+        #[cfg(windows)]
+        if self.drops.as_ref().is_some_and(|d| d.hovering()) {
+            return true;
+        }
+        suite_ui::is_hovering_files(ctx)
+    }
+
+    /// 끌어다 놓은 것: 메모 파일은 열고, 그림은(출처를 알면 출처와 함께) 이 메모에 넣는다.
+    pub(crate) fn take_dropped(&mut self, ctx: &egui::Context) {
+        let mut offers = vec![];
+        let files = suite_ui::dropped_files(ctx);
+        if !files.is_empty() {
+            offers.push(Offer { files, ..Default::default() });
+        }
+        #[cfg(windows)]
+        if let Some(drops) = &self.drops {
+            offers.extend(drops.take());
+        }
+        for offer in offers {
+            self.take_offer(offer);
+        }
+    }
+
+    /// 끌어 놓은 것 한 덩어리를 메모에 넣는다.
+    fn take_offer(&mut self, offer: Offer) {
+        match offer.plan() {
+            Plan::Files { files, source } => self.take_files(files, source),
+            Plan::Bytes { bytes, source } => match attach::save_image_bytes(&self.doc.path, "그림", &bytes) {
+                Ok(file) => self.insert_picture(&file, "그림", source.as_deref()),
+                Err(e) => self.notify(format!("그림을 넣지 못했습니다: {e:#}")),
+            },
+            Plan::Pixels { pixels, source } => self.insert_pixels(&pixels, source.as_deref()),
+            Plan::Download { url, source } => self.download(url, source),
+            Plan::Text(text) => self.insert_text(&text),
+            Plan::Nothing => self.notify("넣을 수 있는 것이 없습니다 — 그림, 글, 메모 파일(.md·.txt)을 받습니다"),
+        }
+    }
+
+    /// 파일들: 메모는 열고, 그림은 이 메모에 넣는다.
+    fn take_files(&mut self, files: Vec<PathBuf>, source: Option<String>) {
         let (mut pictures, mut others) = (vec![], 0);
         for f in files {
             match fsutil::ext_lower(&f).as_str() {
@@ -25,28 +83,70 @@ impl Memo {
                 _ => others += 1,
             }
         }
-        self.insert_image_files(&pictures);
+        self.insert_image_files(&pictures, source.as_deref());
         if others > 0 {
             self.notify(format!("메모(.md·.txt)와 그림(PNG·JPG·GIF·WebP·BMP)만 받습니다 — {others}개는 건너뛰었습니다"));
         }
     }
 
-    /// 붙여 넣은 그림(Ctrl+V). 클립보드에 글 없이 그림만 있을 때 들어온다(화면 캡처, 브라우저의 "이미지 복사").
-    pub(crate) fn take_pasted(&mut self, ctx: &egui::Context) {
-        let pasted: Vec<std::sync::Arc<egui::ColorImage>> = ctx.input(|i| {
-            i.events.iter().filter_map(|e| if let egui::Event::PasteImage(img) = e { Some(img.clone()) } else { None }).collect()
+    /// 주소만 받은 그림을 뒤에서 내려받는다. 다 받으면 [`Memo::take_fetched`]가 메모에 넣는다.
+    fn download(&mut self, url: String, source: Option<String>) {
+        let (tx, ctx, note) = (self.fetched.0.clone(), self.ctx.clone(), self.doc.path.clone());
+        self.notify("그림을 내려받는 중…");
+        std::thread::spawn(move || {
+            let saved = grab::fetch(&url).and_then(|bytes| attach::save_image_bytes(&note, "그림", &bytes));
+            let _ = tx.send(Fetched { note, url, source, saved });
+            ctx.request_repaint();
         });
+    }
+
+    /// 내려받기가 끝난 그림을 메모에 넣는다.
+    pub(crate) fn take_fetched(&mut self) {
+        while let Ok(f) = self.fetched.1.try_recv() {
+            match f.saved {
+                // 그사이 다른 폴더의 메모를 열었으면 링크가 맞지 않으므로 넣지 않는다
+                Ok(file) if attach::dir_of(&f.note) == attach::dir_of(&self.doc.path) => self.insert_picture(&file, "그림", f.source.as_deref()),
+                Ok(file) => self.notify(format!("그림은 받았지만 그사이 다른 폴더의 메모를 열어서 넣지 못했습니다 — {}", file.display())),
+                Err(e) => {
+                    // 그림 대신 주소라도 남긴다
+                    self.insert_text(&f.url);
+                    self.notify(format!("그림을 받지 못해 주소만 적었습니다 — {e:#}"));
+                }
+            }
+        }
+    }
+
+    /// 붙여 넣은 그림(Ctrl+V). 브라우저에서 "이미지 복사"를 한 것이면 출처도 같이 적는다.
+    pub(crate) fn take_pasted(&mut self, ctx: &egui::Context) {
         // 다른 글상자(찾기·제목·계산기)에서 붙여 넣은 것이면 메모에 넣지 않는다
-        let elsewhere = ctx.memory(|m| m.focused()).is_some_and(|id| id != Self::editor_id());
-        if pasted.is_empty() || elsewhere {
+        if ctx.memory(|m| m.focused()).is_some_and(|id| id != Self::editor_id()) {
             return;
         }
-        for img in pasted {
-            let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
-            let [w, h] = img.resolution();
-            match attach::save_rgba(&self.doc.path, "그림", w as u32, h as u32, &rgba) {
-                Ok(file) => self.insert_picture(&file, "그림", None),
-                Err(e) => self.notify(format!("그림을 넣지 못했습니다: {e:#}")),
+        let (mut images, mut texts) = (vec![], vec![]);
+        ctx.input(|i| {
+            for e in &i.events {
+                match e {
+                    egui::Event::PasteImage(img) => images.push(img.clone()),
+                    egui::Event::Paste(text) => texts.push(text.clone()),
+                    _ => {}
+                }
+            }
+        });
+        // 클립보드에 글 없이 그림만 있을 때(화면 캡처, 브라우저의 "이미지 복사")
+        if !images.is_empty() {
+            let source = grab::clipboard_source();
+            for img in images {
+                let [width, height] = img.resolution();
+                let rgba = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+                self.insert_pixels(&Pixels { width: width as u32, height: height as u32, rgba }, source.as_deref());
+            }
+            return;
+        }
+        // 그림 주소를 글로도 같이 싣는 브라우저가 있다. 그때는 주소 글 대신 그림을 넣는다
+        if let [text] = texts.as_slice() {
+            if let Some((pixels, source)) = grab::clipboard_picture(text) {
+                ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Paste(_))));
+                self.insert_pixels(&pixels, source.as_deref());
             }
         }
     }
@@ -54,20 +154,32 @@ impl Memo {
     /// 그림 파일을 골라 넣는다.
     pub(crate) fn pick_images(&mut self) {
         let files = dialog::pick_files(&[("그림", scan::IMAGE_EXTS)]);
-        self.insert_image_files(&files);
+        self.insert_image_files(&files, None);
     }
 
-    /// 그림 파일들을 첨부 폴더로 복사해 커서 자리에 차례로 넣는다. 내려받은 파일이면 출처도 적는다.
-    fn insert_image_files(&mut self, files: &[PathBuf]) {
+    /// 그림 파일들을 첨부 폴더로 복사해 커서 자리에 차례로 넣는다.
+    /// 출처를 같이 받지 못했으면 파일에 적힌 것(내려받은 파일의 꼬리표)을 찾아 적는다.
+    fn insert_image_files(&mut self, files: &[PathBuf], source: Option<&str>) {
         let mut failed = vec![];
         for f in files {
             match attach::import_image_file(&self.doc.path, f) {
-                Ok(saved) => self.insert_picture(&saved, "그림", attach::file_source(f).as_deref()),
+                Ok(saved) => {
+                    let source = source.map(str::to_string).or_else(|| attach::file_source(f));
+                    self.insert_picture(&saved, "그림", source.as_deref());
+                }
                 Err(e) => failed.push(format!("{}: {e:#}", f.file_name().unwrap_or_default().to_string_lossy())),
             }
         }
         if let Some(first) = failed.first() {
             self.notify(if failed.len() == 1 { format!("넣지 못했습니다 — {first}") } else { format!("{}개를 넣지 못했습니다 — {first}", failed.len()) });
+        }
+    }
+
+    /// 화소로 받은 그림을 PNG로 저장해 넣는다.
+    fn insert_pixels(&mut self, pixels: &Pixels, source: Option<&str>) {
+        match attach::save_rgba(&self.doc.path, "그림", pixels.width, pixels.height, &pixels.rgba) {
+            Ok(file) => self.insert_picture(&file, "그림", source),
+            Err(e) => self.notify(format!("그림을 넣지 못했습니다: {e:#}")),
         }
     }
 

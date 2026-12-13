@@ -5471,10 +5471,14 @@ name = "suite-note"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arboard",
  "chrono",
  "image",
+ "raw-window-handle",
  "suite-core",
  "suite-ui",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

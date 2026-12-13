@@ -69,8 +69,8 @@ pub fn image_markdown(target: &str, alt: &str, source: Option<&str>) -> String {
     out
 }
 
-/// 그림 자료(파일 내용 그대로)를 첨부 폴더에 저장한다. 형식은 내용을 보고 정하고,
-/// 메모에서 바로 보여 줄 수 없는 형식이면 PNG로 바꿔 저장한다.
+/// 그림 자료(파일 내용 그대로)를 첨부 폴더에 저장한다. 형식은 이름이 아니라 내용을 보고 정한다.
+/// PNG·JPG·GIF·WebP는 받은 그대로 두고, BMP만 PNG로 바꾼다. 그 밖의 형식은 받지 않는다.
 pub fn save_image_bytes(note: &Path, kind: &str, bytes: &[u8]) -> Result<PathBuf> {
     use image::ImageFormat as F;
     let ext = match image::guess_format(bytes) {
@@ -78,7 +78,11 @@ pub fn save_image_bytes(note: &Path, kind: &str, bytes: &[u8]) -> Result<PathBuf
         Ok(F::Jpeg) => "jpg",
         Ok(F::Gif) => "gif",
         Ok(F::WebP) => "webp",
-        Ok(F::Bmp) => "bmp",
+        Ok(F::Bmp) => {
+            // BMP는 압축이 없어 크다(브라우저가 끌어 놓을 때 임시 BMP 파일을 주기도 한다). 화소는 그대로 PNG로 바꿔 둔다
+            let img = image::load_from_memory_with_format(bytes, F::Bmp).context("그림을 읽지 못했습니다")?.into_rgba8();
+            return save_rgba(note, kind, img.width(), img.height(), img.as_raw());
+        }
         _ => bail!("그림 파일이 아니거나 메모에 넣을 수 없는 형식입니다"),
     };
     // 이름만 그림이고 내용이 깨진 것은 넣지 않는다
@@ -162,10 +166,37 @@ pub struct HtmlClip {
 }
 
 impl HtmlClip {
-    /// 메모에 적을 출처: 문서 주소가 있으면 그것, 없으면 그림 주소.
+    /// 메모에 적을 출처: 문서 주소가 있으면 그것, 없으면 그림 주소. 웹 주소만 출처로 친다
+    /// (문서 편집기에서 복사한 그림은 이 PC의 임시 파일 경로를 달고 온다).
     pub fn source(&self) -> Option<&str> {
-        self.page.as_deref().or(self.image.as_deref()).filter(|s| !s.starts_with("data:"))
+        self.page.as_deref().or(self.image.as_deref()).filter(|s| s.starts_with("http://") || s.starts_with("https://"))
     }
+}
+
+/// HTML 조각이 그림 하나뿐인가(글이 섞이지 않았는가). 브라우저의 "이미지 복사"가 이런 꼴이다.
+pub fn sole_image(html: &str) -> bool {
+    // 머리말(첫 `<` 앞)을 떼고, 조각 표시가 있으면 그 안만 본다
+    let body = &html[html.find('<').unwrap_or(html.len())..];
+    let (open, close) = ("<!--StartFragment-->", "<!--EndFragment-->");
+    let body = match (body.find(open), body.find(close)) {
+        (Some(a), Some(b)) if a < b => &body[a + open.len()..b],
+        _ => body,
+    };
+    if body.to_ascii_lowercase().matches("<img").count() != 1 {
+        return false;
+    }
+    // 태그를 뺀 나머지에 글이 없어야 한다
+    let mut text = String::new();
+    let mut in_tag = false;
+    for c in body.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            c if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    text.replace("&nbsp;", " ").trim().is_empty()
 }
 
 /// "HTML Format"(머리말 `SourceURL:` + HTML) 또는 그냥 HTML 조각을 읽는다.
@@ -350,6 +381,13 @@ mod tests {
         clear[3] = 0;
         assert_eq!(image::open(save_rgba(&note, "스케치", 4, 3, &clear).unwrap()).unwrap().color(), image::ColorType::Rgba8);
 
+        // BMP는 PNG로 바꿔 둔다(화소는 그대로)
+        let mut bmp = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(8, 6, image::Rgb([1, 2, 3])).write_to(&mut bmp, image::ImageFormat::Bmp).unwrap();
+        let from_bmp = save_image_bytes(&note, "그림", bmp.get_ref()).unwrap();
+        assert_eq!(from_bmp.extension().unwrap(), "png");
+        assert_eq!(image::open(&from_bmp).unwrap().to_rgb8().get_pixel(7, 5).0, [1, 2, 3]);
+
         // 이미 첨부 폴더에 있는 파일은 다시 복사하지 않는다
         assert_eq!(import_image_file(&note, &saved).unwrap(), saved);
         let outside = dir.join("바깥.png");
@@ -395,6 +433,17 @@ mod tests {
         assert_eq!(html_clip("SourceURL:https://a.example/b/c.html\r\n<img src=\"d/e.png\">").image.as_deref(), Some("https://a.example/b/d/e.png"));
         assert_eq!(html_clip("SourceURL:https://a.example\r\n<img src=\"//cdn.example/e.png\">").image.as_deref(), Some("https://cdn.example/e.png"));
         assert_eq!(html_clip("그림 없는 글").source(), None);
+        // 문서 편집기에서 복사한 그림: 이 PC의 임시 파일 경로는 출처가 아니다
+        assert_eq!(html_clip("<img src=\"file:///C:/Users/me/AppData/Local/Temp/clip_image001.png\">").source(), None);
+        assert_eq!(html_clip("<img src=\"cid:image001\">").source(), None);
+
+        // 그림 하나뿐인 조각인지
+        assert!(sole_image(cf));
+        assert!(sole_image("<meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\"><img src=\"https://a.example/b.png\" alt=\"설명\">"));
+        assert!(!sole_image("<p>글과 <img src=a.png> 그림</p>"), "글이 섞였다");
+        assert!(!sole_image("<img src=a.png><img src=b.png>"), "그림이 둘");
+        assert!(!sole_image("<table><tr><td>12</td></tr></table>"));
+        assert!(!sole_image(""));
 
         // 그림 자료를 주소에 통째로 실어 보내는 경우
         let data = html_clip("<img src=\"data:image/png;base64,iVBORw0KGgo=\">");

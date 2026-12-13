@@ -105,7 +105,12 @@ pub fn is_hovering_files(ctx: &egui::Context) -> bool {
 
 /// 파일을 끌고 있을 때 화면 위에 안내 문구를 그린다.
 pub fn drop_overlay(ctx: &egui::Context, text: &str) {
-    if !is_hovering_files(ctx) {
+    drop_overlay_when(ctx, is_hovering_files(ctx), text);
+}
+
+/// 끌고 있는 중인지를 부르는 쪽이 아는 경우(창의 끌어 놓기를 직접 받는 모듈)의 안내 문구.
+pub fn drop_overlay_when(ctx: &egui::Context, hovering: bool, text: &str) {
+    if !hovering {
         return;
     }
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_overlay")));

@@ -11,3 +11,13 @@ anyhow.workspace = true
 chrono.workspace = true
 # 메모 속 그림 풀기와 PNG 저장(색 관리·고급 압축은 쓰지 않는다)
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
+# 클립보드의 그림과 HTML(출처)을 읽는다(egui가 이미 쓰는 크레이트)
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+
+[target.'cfg(windows)'.dependencies]
+# 브라우저에서 끌어 온 그림(가상 파일·HTML·주소)을 받는 끌어 놓기 대상, 클립보드의 "HTML Format", 웹 그림 내려받기(urlmon).
+# wgpu가 이미 쓰는 크레이트라 새로 딸려 오는 것은 없다
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Com_Urlmon", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_UI_Shell"] }
+# `#[implement]`가 만들어 내는 코드가 이 이름으로 부른다
+windows-core = "0.62"
+raw-window-handle = "0.6"
