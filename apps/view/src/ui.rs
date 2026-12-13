@@ -83,8 +83,14 @@ impl Viewer {
             ui.horizontal(|ui| {
                 if ui.button("열기").on_hover_text("그림이나 압축 파일 열기").clicked() {
                     let packs = suite_core::catalog::PACK_EXTS;
-                    let all: Vec<&str> = IMAGE_EXTS.iter().chain(packs).copied().collect();
-                    let files = dialog::pick_files(&[("그림·압축 파일", &all), ("그림", IMAGE_EXTS), ("압축 파일", packs)]);
+                    let all: Vec<&str> = VIEWABLE_EXTS.iter().chain(packs).copied().collect();
+                    let files = dialog::pick_files(&[
+                        ("그림·압축 파일", &all),
+                        ("그림", IMAGE_EXTS),
+                        ("카메라 RAW", suite_core::catalog::RAW_EXTS),
+                        ("포토샵·일러스트레이터", suite_core::catalog::DESIGN_EXTS),
+                        ("압축 파일", packs),
+                    ]);
                     self.open(files);
                 }
                 ui.separator();
@@ -125,11 +131,17 @@ impl Viewer {
                     });
                 } else {
                     let files: Vec<PathBuf> = self.current().and_then(|c| c.file().cloned()).into_iter().collect();
-                    // 목록에 압축 속 그림이 섞여 있으면(여러 개를 함께 연 경우) 파일인 것만 보낸다
-                    let all: Vec<PathBuf> = self.list.iter().filter_map(|s| s.file().cloned()).collect();
+                    // 목록에 압축 속 그림이 섞여 있으면(여러 개를 함께 연 경우) 파일인 것만 보낸다.
+                    // RAW·PSD·AI는 다른 도구가 읽지 못하므로 보통 그림만 보낸다(압축에는 그대로 담을 수 있다)
+                    let all: Vec<PathBuf> = self.list.iter().filter(|s| s.kind() == Kind::Image).filter_map(|s| s.file().cloned()).collect();
+                    let plain = self.current().is_none_or(|c| c.kind() == Kind::Image);
+                    let targets: &[&str] = if plain { &["imgopt", "capture", "pdf:img2pdf", "zip:compress-gui"] } else { &["zip:compress-gui"] };
                     ui.menu_button("📤 보내기", |ui| {
-                        if let Some(msg) = suite_ui::send_to_menu(ui, "view", &files, &["imgopt", "capture", "pdf:img2pdf", "zip:compress-gui"]) {
+                        if let Some(msg) = suite_ui::send_to_menu(ui, "view", &files, targets) {
                             self.toast.show(&ctx, msg);
+                        }
+                        if !plain {
+                            ui.weak("RAW·PSD·AI는 먼저 JPG·PNG로 저장하면\n다른 도구로 보낼 수 있습니다");
                         }
                         ui.separator();
                         if ui.button(format!("폴더의 이미지 전체({}장)를 PDF로", all.len())).clicked() {
@@ -150,6 +162,15 @@ impl Viewer {
                 ui.menu_button("⚙", |ui| {
                     ui.checkbox(&mut self.settings.wheel_navigates, "휠로 이전/다음 (Ctrl+휠 = 확대)");
                     ui.checkbox(&mut self.settings.dark_background, "어두운 배경");
+                    if ui
+                        .checkbox(&mut self.settings.raw_develop, "RAW: 확대하면 원본을 현상")
+                        .on_hover_text("카메라가 넣어 둔 미리보기가 원본보다 작은 RAW 파일을 크게 확대하면\n센서 자료를 직접 현상해서 보여 줍니다(몇 초 걸리고, 색이 카메라 미리보기와 조금 다를 수 있습니다).\n끄면 언제나 카메라 미리보기만 봅니다.")
+                        .changed()
+                    {
+                        self.loader.set_options(loader::Options { raw_develop: self.settings.raw_develop });
+                        self.texture = None;
+                        let _ = settings::save("view", &self.settings);
+                    }
                     if ui.button("현재 파일 위치 열기").clicked() {
                         if let Some(c) = self.current() { suite_ui::reveal(c.real_file()); }
                         ui.close();
@@ -176,6 +197,14 @@ impl Viewer {
                     ui.weak(format!("{} × {}", d.orig_w, d.orig_h));
                     ui.weak(fsutil::human_size(d.file_size));
                     ui.weak(&d.format);
+                    if let Some(note) = &d.note {
+                        ui.weak("ⓘ").on_hover_text(note);
+                    }
+                }
+                if self.loader.full_pending(cur) {
+                    ui.separator();
+                    ui.spinner();
+                    ui.weak(if cur.kind() == Kind::Raw { "RAW 현상 중…" } else { "원본 해상도 준비 중…" });
                 }
                 ui.separator();
                 let pct = match self.zoom { Zoom::Fit => self.last_fit_scale, Zoom::Scale(s) => s } * 100.0;
@@ -221,6 +250,10 @@ impl Viewer {
                     }
                 }
             });
+            if let Some(note) = self.loader.get(&cur).and_then(|d| d.note.clone()) {
+                ui.separator();
+                ui.add(egui::Label::new(egui::RichText::new(note).weak()).wrap());
+            }
         });
     }
 
@@ -262,6 +295,8 @@ impl Viewer {
                     Some(f) => format!("압축을 앞에서부터 푸는 중… {:.0}%", f * 100.0),
                     None => "읽는 중…".to_string(),
                 };
+                // 미리보기가 없는 RAW는 현상하느라 몇 초 걸린다
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
                 painter.text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(16.0), egui::Color32::GRAY);
                 if cur.pack().is_some() {
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
@@ -308,9 +343,12 @@ impl Viewer {
         // 미리보기가 늘어나 보일 만큼 확대했을 때만 원본 해상도를 올린다. 풀리는 동안은 미리보기를 그대로 보여 준다.
         if self.texture.as_ref().is_some_and(|t| !t.full) && scale * ui.ctx().pixels_per_point() > decoded.ratio() * 1.01 {
             self.loader.request_full(&cur);
-            if let Some(img) = self.loader.take_full(&cur) {
+            if let Some((img, why)) = self.loader.take_full(&cur) {
                 let tex = ui.ctx().load_texture("image-full", img, egui::TextureOptions::LINEAR);
                 self.texture = Some(Shown { src: cur.clone(), tex, full: true });
+                if let Some(why) = why {
+                    self.toast.show(ui.ctx(), why);
+                }
             }
         }
         let Some(tex_id) = self.texture.as_ref().map(|t| t.tex.id()) else { return };

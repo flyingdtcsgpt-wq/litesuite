@@ -107,6 +107,8 @@ palette = { opt-level = 3 }
 wide = { opt-level = 3 }
 tiny-skia = { opt-level = 3 }
 tiny-skia-path = { opt-level = 3 }
+# 카메라 RAW 현상(센서 자료 풀기·디모자이크)
+rawler = { opt-level = 3 }
 # PDF
 lopdf = { opt-level = 3 }
 # 파일 검색: 글자를 칠 때마다 이름 전체를 훑는다

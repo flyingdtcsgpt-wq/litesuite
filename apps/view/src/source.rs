@@ -8,7 +8,7 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
-use suite_core::catalog::{is_image_entry, IMAGE_EXTS, PACK_EXTS};
+use suite_core::catalog::{is_image_entry, DESIGN_EXTS, PACK_EXTS, RAW_EXTS, VIEWABLE_EXTS};
 use suite_core::fsutil;
 
 /// 열어 둔 압축 파일 하나.
@@ -109,8 +109,46 @@ impl Src {
     }
 }
 
+/// 그림을 읽는 방법이 갈리는 종류(확장자로 본다).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// JPG·PNG 등 보통 그림
+    Image,
+    /// 카메라 RAW
+    Raw,
+    /// 포토샵(PSD·PSB)
+    Psd,
+    /// 일러스트레이터
+    Ai,
+}
+
+impl Kind {
+    pub fn of_ext(ext: &str) -> Kind {
+        let ext = ext.to_ascii_lowercase();
+        match ext.as_str() {
+            "ai" => Kind::Ai,
+            e if DESIGN_EXTS.contains(&e) => Kind::Psd,
+            e if RAW_EXTS.contains(&e) => Kind::Raw,
+            _ => Kind::Image,
+        }
+    }
+}
+
+impl Src {
+    /// 소문자 확장자.
+    pub fn ext(&self) -> String {
+        let name = self.name();
+        name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+    }
+
+    pub fn kind(&self) -> Kind {
+        Kind::of_ext(&self.ext())
+    }
+}
+
+/// 이미지 뷰어가 그림으로 보여 주는 파일인가(RAW·PSD·AI 포함).
 pub fn is_image(p: &Path) -> bool {
-    IMAGE_EXTS.contains(&fsutil::ext_lower(p).as_str())
+    VIEWABLE_EXTS.contains(&fsutil::ext_lower(p).as_str())
 }
 
 /// 확장자로 본 압축 파일(만화책 묶음 포함).

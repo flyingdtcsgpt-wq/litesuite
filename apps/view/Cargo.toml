@@ -5,9 +5,11 @@ edition.workspace = true
 description = "LiteSuite 이미지 뷰어"
 
 [features]
-default = ["rar"]
+default = ["rar", "raw"]
 # 압축 파일 속 그림 보기에서 RAR(.rar·.cbr)도 읽는다
 rar = ["suite-archive/rar"]
+# 카메라 RAW의 센서 자료를 직접 현상한다(없으면 카메라 미리보기만 본다). rawler는 LGPL-2.1이다
+raw = ["dep:rawler"]
 
 [dependencies]
 suite-core.workspace = true
@@ -18,6 +20,12 @@ anyhow.workspace = true
 serde.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true
+# AI(일러스트레이터) 파일은 속이 PDF라 공용 엔진 PDFium으로 그린다
+pdfium-render.workspace = true
+memchr = "2"
+# 큰 PSD·RAW를 통째로 메모리에 올리지 않고 읽는다
+memmap2 = "0.9"
+rawler = { version = "0.8", optional = true }
 
 [build-dependencies]
 cc = "1"

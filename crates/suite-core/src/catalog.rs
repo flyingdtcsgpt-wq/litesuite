@@ -68,10 +68,24 @@ pub const COMIC_EXTS: &[&str] = &["cbz", "cbr", "cb7", "cbt"];
 /// 압축 도구가 다루는 것 전부: [`ARCHIVE_EXTS`] + [`COMIC_EXTS`].
 pub const PACK_EXTS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "cbz", "cbr", "cb7", "cbt"];
 pub const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico"];
-/// 이미지 뷰어가 더블클릭으로 여는 것: [`IMAGE_EXTS`] + [`COMIC_EXTS`].
-pub const VIEW_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico", "cbz", "cbr", "cb7", "cbt"];
+/// 카메라 RAW(소니·캐논·니콘·후지·올림푸스·파나소닉·펜탁스·삼성·라이카·시그마·핫셀블라드·페이즈원 등과 DNG).
+pub const RAW_EXTS: &[&str] = &[
+    "arw", "srf", "sr2", "cr2", "cr3", "crw", "nef", "nrw", "dng", "raf", "orf", "rw2", "rwl", "pef", "srw", "x3f", "3fr", "fff", "iiq", "erf", "mef", "mos", "mrw", "kdc", "dcr",
+];
+/// 포토샵(PSD·PSB)과 일러스트레이터(AI).
+pub const DESIGN_EXTS: &[&str] = &["psd", "psb", "ai"];
+/// 이미지 뷰어가 그림으로 보여 주는 것 전부: [`IMAGE_EXTS`] + [`RAW_EXTS`] + [`DESIGN_EXTS`].
+pub const VIEWABLE_EXTS: &[&str] = &[
+    "jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico", "arw", "srf", "sr2", "cr2", "cr3", "crw", "nef", "nrw", "dng", "raf", "orf", "rw2", "rwl", "pef", "srw", "x3f", "3fr", "fff",
+    "iiq", "erf", "mef", "mos", "mrw", "kdc", "dcr", "psd", "psb", "ai",
+];
+/// 이미지 뷰어가 더블클릭으로 여는 것: [`VIEWABLE_EXTS`] + [`COMIC_EXTS`].
+pub const VIEW_EXTS: &[&str] = &[
+    "jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico", "arw", "srf", "sr2", "cr2", "cr3", "crw", "nef", "nrw", "dng", "raf", "orf", "rw2", "rwl", "pef", "srw", "x3f", "3fr", "fff",
+    "iiq", "erf", "mef", "mos", "mrw", "kdc", "dcr", "psd", "psb", "ai", "cbz", "cbr", "cb7", "cbt",
+];
 
-/// 압축 속 이름이 볼 수 있는 그림인가(확장자로 본다).
+/// 압축 속 이름이 이미지 뷰어로 볼 수 있는 그림인가(확장자로 본다. RAW·PSD·AI 포함).
 /// 맥이 넣는 숨은 짝 파일(`__MACOSX/`, `._이름`)은 그림 확장자여도 아니다.
 pub fn is_image_entry(name: &str) -> bool {
     let mut parts = name.split(['/', '\\']).filter(|s| !s.is_empty());
@@ -79,7 +93,7 @@ pub fn is_image_entry(name: &str) -> bool {
     if last.starts_with("._") || parts.any(|dir| dir == "__MACOSX") {
         return false;
     }
-    last.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && IMAGE_EXTS.iter().any(|x| x.eq_ignore_ascii_case(ext)))
+    last.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && VIEWABLE_EXTS.iter().any(|x| x.eq_ignore_ascii_case(ext)))
 }
 
 pub const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "avi", "mov", "wmv", "webm", "flv", "m4v", "ts", "mts", "m2ts", "mpg", "mpeg", "3gp", "ogv"];
@@ -109,7 +123,7 @@ pub const MODULES: &[ModuleDef] = &[
     ModuleDef {
         id: "view", exe: "lite-view", name: "이미지 뷰어", area: Area::ViewArchive, phase: 1, implemented: true,
         replaces: "반디뷰",
-        summary: "빠른 열람, 압축 파일·만화책 묶음(ZIP·7Z·RAR·CBZ…) 속 그림을 풀지 않고 보기, EXIF, 회전·자르기, 최적화/PDF/바구니로 보내기",
+        summary: "빠른 열람, 카메라 RAW(소니·캐논·니콘 등)·PSD·AI 보기, 압축 파일·만화책 묶음(ZIP·7Z·RAR·CBZ…) 속 그림을 풀지 않고 보기, EXIF, 회전·자르기, 최적화/PDF/바구니로 보내기",
         sync: SyncPolicy::SettingsOnly, open_exts: VIEW_EXTS,
         verbs: &[ShellVerb { key: "LiteSuite.ViewArchive", label: "LiteSuite: 압축 속 그림 보기", args: "", exts: PACK_EXTS }],
     },
@@ -207,13 +221,15 @@ mod tests {
     fn combined_extension_lists_stay_in_step() {
         let join = |a: &[&'static str], b: &[&'static str]| a.iter().chain(b).copied().collect::<Vec<_>>();
         assert_eq!(PACK_EXTS, join(ARCHIVE_EXTS, COMIC_EXTS));
-        assert_eq!(VIEW_EXTS, join(IMAGE_EXTS, COMIC_EXTS));
+        assert_eq!(VIEWABLE_EXTS, join(&join(IMAGE_EXTS, RAW_EXTS), DESIGN_EXTS));
+        assert_eq!(VIEW_EXTS, join(VIEWABLE_EXTS, COMIC_EXTS));
         assert_eq!(MEDIA_EXTS, join(VIDEO_EXTS, AUDIO_EXTS));
     }
 
     #[test]
     fn pictures_inside_archives() {
         assert!(is_image_entry("1권/003.JPG") && is_image_entry("표지.png") && is_image_entry("a\\b\\c.webp"));
+        assert!(is_image_entry("여행/DSC0001.ARW") && is_image_entry("시안.psd") && is_image_entry("로고.ai"));
         assert!(!is_image_entry("__MACOSX/1권/._003.jpg") && !is_image_entry("1권/._003.jpg"));
         assert!(!is_image_entry("읽어보세요.txt") && !is_image_entry("") && !is_image_entry("/") && !is_image_entry("jpg") && !is_image_entry("1권/.jpg"));
     }

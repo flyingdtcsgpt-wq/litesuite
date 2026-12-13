@@ -3,21 +3,30 @@
 //!
 //! 그림 파일과 폴더, 그리고 압축 파일(ZIP·7Z·RAR·TAR, 만화책 묶음 CBZ·CBR·CB7·CBT)을 연다.
 //! 압축 파일은 풀지 않고 안의 그림을 폴더처럼 넘겨 본다.
+//! 카메라 RAW(ARW·CR2·CR3·NEF·DNG 등), 포토샵(PSD·PSB), 일러스트레이터(AI) 파일도 그림처럼 본다.
 //!
 //! 단축키: ←/→·PgUp/PgDn·휠 이전/다음, Ctrl+휠·+/- 확대/축소, 0 화면 맞춤, 1 원본 크기,
 //! R/Shift+R 회전, C 자르기, I 정보(EXIF), O 최적화로 보내기, P PDF로 묶기, B 바구니,
 //! Ctrl+S 회전·자르기 결과 저장, E 압축 속 그림 꺼내기, [ / ] 이전·다음 압축 파일,
 //! F11/Enter 전체 화면, Esc 닫기.
 
+mod ai;
 mod loader;
+mod raw;
 mod source;
+mod tone;
 
 use loader::Loader;
-use source::{Pack, Src};
+use source::{Kind, Pack, Src};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
-use suite_core::{catalog::IMAGE_EXTS, fsutil, handoff::LaunchArgs, settings};
+use suite_core::{
+    catalog::{IMAGE_EXTS, VIEWABLE_EXTS},
+    fsutil,
+    handoff::LaunchArgs,
+    settings,
+};
 use suite_ui::{dialog, egui, Toast};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq)]
@@ -27,11 +36,13 @@ struct ViewSettings {
     wheel_navigates: bool,
     show_info: bool,
     dark_background: bool,
+    /// 카메라 미리보기가 작은 RAW는 확대할 때 센서 자료를 현상해서 보여 준다
+    raw_develop: bool,
 }
 
 impl Default for ViewSettings {
     fn default() -> Self {
-        ViewSettings { wheel_navigates: true, show_info: false, dark_background: true }
+        ViewSettings { wheel_navigates: true, show_info: false, dark_background: true, raw_develop: true }
     }
 }
 
@@ -41,6 +52,7 @@ lite-view — LiteSuite 이미지 뷰어
   lite-view [그림...]                     하나만 주면 같은 폴더의 그림을 넘겨 본다
   lite-view 묶음.zip                      압축 파일 속 그림을 풀지 않고 넘겨 본다
                                          (zip 7z rar tar tar.gz … 와 만화책 cbz cbr cb7 cbt, 암호 걸린 것도)
+  lite-view 사진.ARW | 시안.psd | 로고.ai   카메라 RAW(arw cr2 cr3 nef dng raf orf rw2 …), 포토샵, 일러스트레이터
 
   ←/→ · PgUp/PgDn · 휠   이전/다음          Ctrl+휠 · + / -   확대/축소
   0 화면 맞춤 · 1 원본 크기                  R / Shift+R       회전
@@ -50,6 +62,12 @@ lite-view — LiteSuite 이미지 뷰어
 ";
 
 fn main() {
+    // RAW 현상은 이 프로그램을 한 번 더 띄워서 시킨다(raw.rs). 창을 만들기 전에 가로챈다
+    let mut argv = std::env::args_os().skip(1);
+    if argv.next().is_some_and(|a| a == "--raw-helper") {
+        let mode = argv.next().unwrap_or_default().to_string_lossy().into_owned();
+        raw::helper_main(&mode, Path::new(&argv.next().unwrap_or_default()));
+    }
     suite_core::help_if_asked("lite-view", USAGE);
     let args = LaunchArgs::from_env();
     let files = args.files();
@@ -160,6 +178,7 @@ impl Viewer {
             passwords: HashMap::new(),
             declined: HashSet::new(),
         };
+        v.loader.set_options(loader::Options { raw_develop: v.settings.raw_develop });
         v.open(files);
         v
     }
@@ -183,12 +202,12 @@ impl Viewer {
         self.prompt = None;
         match inputs.as_slice() {
             [one] if one.is_dir() => {
-                self.list = files_of(fsutil::list_files_with_ext(one, IMAGE_EXTS));
+                self.list = files_of(fsutil::list_files_with_ext(one, VIEWABLE_EXTS));
                 self.index = 0;
             }
             [one] => {
                 let dir = one.parent().unwrap_or(Path::new("."));
-                let siblings = fsutil::list_files_with_ext(dir, IMAGE_EXTS);
+                let siblings = fsutil::list_files_with_ext(dir, VIEWABLE_EXTS);
                 let at = siblings.iter().position(|p| same_file(p, one));
                 self.list = files_of(siblings);
                 self.index = at.unwrap_or_else(|| {
@@ -314,6 +333,10 @@ impl Viewer {
             self.toast.show(ctx, "압축 파일 속 그림입니다. 먼저 꺼내 주세요 (E)");
             return;
         };
+        if cur.kind() != Kind::Image {
+            self.toast.show(ctx, "RAW·PSD·AI 파일은 그대로 보낼 수 없습니다. 먼저 JPG·PNG로 저장해 주세요 (R로 돌리거나 C로 자른 뒤 Ctrl+S)");
+            return;
+        }
         let r = match sub {
             Some(s) => suite_core::handoff::send_files_with(module, s, "view", &[file]),
             None => suite_core::handoff::send_files(module, "view", &[file]),
@@ -331,7 +354,7 @@ impl Viewer {
             self.toast.show(ctx, "압축 파일 속 그림을 볼 때 쓸 수 있습니다");
             return;
         };
-        let Some(dst) = dialog::save_file(&cur.name(), &[("이미지", IMAGE_EXTS)]) else { return };
+        let Some(dst) = dialog::save_file(&cur.name(), &[("이미지", VIEWABLE_EXTS)]) else { return };
         let res = pack.reader.read(*index, &|| false).and_then(|bytes| fsutil::atomic_write(&dst, &bytes));
         self.toast.show(ctx, match res {
             Ok(()) => format!("꺼냈습니다: {}", dst.display()),
@@ -342,11 +365,14 @@ impl Viewer {
     /// 회전·자르기를 원본 해상도로 적용해 저장. `overwrite`가 아니면 새 이름.
     fn save_edit(&mut self, ctx: &egui::Context, overwrite: bool) {
         let Some(cur) = self.current().cloned() else { return };
-        if self.loader.get(&cur).is_none() {
-            return;
-        }
+        let Some(shown) = self.loader.get(&cur) else { return };
         let crop = self.crop.map(|r| [r.min.x, r.min.y, r.width(), r.height()]);
+        let kind = cur.kind();
         let target = match (overwrite, cur.file()) {
+            (true, Some(_)) if kind != Kind::Image => {
+                self.toast.show(ctx, "RAW·PSD·AI 파일은 덮어쓸 수 없습니다. 다른 이름으로 저장하세요 (Ctrl+S)");
+                return;
+            }
             (true, Some(path)) => path.clone(),
             (true, None) => {
                 self.toast.show(ctx, "압축 파일 속 그림은 덮어쓸 수 없습니다. 다른 이름으로 저장하세요 (Ctrl+S)");
@@ -355,13 +381,19 @@ impl Viewer {
             (false, _) => {
                 let name = cur.name();
                 let (stem, ext) = name.rsplit_once('.').unwrap_or((&name, "png"));
+                // RAW·PSD·AI로는 저장할 수 없다: 사진은 JPG, 투명한 곳이 있을 수 있는 것은 PNG를 권한다
+                let ext = match kind {
+                    Kind::Image => ext,
+                    Kind::Raw => "jpg",
+                    Kind::Psd | Kind::Ai => "png",
+                };
                 match dialog::save_file(&format!("{stem}_편집.{ext}"), &[("이미지", IMAGE_EXTS)]) {
                     Some(p) => p,
                     None => return,
                 }
             }
         };
-        match loader::save_edited(&cur, &target, self.quarter_turns, crop) {
+        match loader::save_edited(&cur, &target, self.quarter_turns, crop, (shown.orig_w, shown.orig_h), self.loader.options()) {
             Ok(()) => {
                 self.toast.show(ctx, format!("저장: {}", target.display()));
                 let saved = Src::File(target.clone());
@@ -457,7 +489,7 @@ fn build_list(inputs: Vec<PathBuf>, passwords: &HashMap<PathBuf, String>) -> Ope
     let mut out = Opened { inputs: vec![], list: vec![], failed: vec![], locked: None, empty: vec![] };
     for p in &inputs {
         if p.is_dir() {
-            out.list.extend(files_of(fsutil::list_files_with_ext(p, IMAGE_EXTS)));
+            out.list.extend(files_of(fsutil::list_files_with_ext(p, VIEWABLE_EXTS)));
         } else if source::is_image(p) {
             out.list.push(Src::File(p.clone()));
         } else {

@@ -3,6 +3,9 @@
 //!
 //! 뷰어와 이미지 최적화가 같은 코드를 쓰므로, 화면에서 본 색·방향이 변환 결과와 어긋나지 않는다.
 
+pub mod embedded;
+pub mod psd;
+
 use anyhow::{Context, Result};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use std::path::Path;

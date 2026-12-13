@@ -13,3 +13,5 @@ fast_image_resize.workspace = true
 moxcms.workspace = true
 # JPEG 인코더(mozjpeg 방식, 순수 Rust). 이미지 최적화와 PDF 용량 줄이기가 함께 쓴다
 mozjpeg-rs.workspace = true
+# RAW 파일 속 미리보기 JPEG 찾기(이미 다른 크레이트가 쓰고 있다)
+memchr = "2"
