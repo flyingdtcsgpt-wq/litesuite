@@ -8,7 +8,7 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
-use suite_core::catalog::{IMAGE_EXTS, PACK_EXTS};
+use suite_core::catalog::{is_image_entry, IMAGE_EXTS, PACK_EXTS};
 use suite_core::fsutil;
 
 /// 열어 둔 압축 파일 하나.
@@ -121,16 +121,6 @@ pub fn is_archive_name(p: &Path) -> bool {
 /// 뷰어가 열 수 있는 압축 파일인가. 확장자가 낯설면 내용 앞머리로 판단한다.
 pub fn is_archive(p: &Path) -> bool {
     p.is_file() && !is_image(p) && (is_archive_name(p) || suite_archive::detect(p).is_some())
-}
-
-/// 압축 속 이름이 볼 수 있는 그림인가. 맥이 넣는 숨은 짝 파일(`__MACOSX/`, `._이름`)은 그림 확장자여도 아니다.
-fn is_image_entry(name: &str) -> bool {
-    let mut parts = name.split(['/', '\\']).filter(|s| !s.is_empty());
-    let Some(last) = parts.next_back() else { return false };
-    if last.starts_with("._") || parts.any(|dir| dir == "__MACOSX") {
-        return false;
-    }
-    is_image(Path::new(last))
 }
 
 /// 압축 속 경로를 폴더 단위로 나눠 자연 정렬("2권" < "10권", "p2" < "p10").

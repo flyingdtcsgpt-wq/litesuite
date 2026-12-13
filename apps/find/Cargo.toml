@@ -1,0 +1,25 @@
+[package]
+name = "lite-find"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 파일 검색 — 이름으로 바로 찾기(휴지통 포함)"
+
+[features]
+# 색인·검색 속도를 재는 느린 검사(평소 테스트에서는 뺀다)
+bench = []
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rayon.workspace = true
+chrono.workspace = true
+blake3.workspace = true
+memchr = "2"
+# 휴지통으로 보내기(바로 지우지 않는다)
+trash = "5"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_Threading"] }

@@ -386,7 +386,13 @@ impl Hub {
                 }
                 for v in m.verbs {
                     let mut on = self.settings.assoc_verbs.iter().any(|k| k == v.key);
-                    let scope = if v.exts.is_empty() { "모든 파일·폴더".to_string() } else { v.exts.join(", ") };
+                    let scope = if v.exts.is_empty() {
+                        "모든 파일·폴더".to_string()
+                    } else if v.exts == catalog::FOLDER_ONLY {
+                        "폴더, 폴더 안 빈 곳".to_string()
+                    } else {
+                        v.exts.join(", ")
+                    };
                     if ui.checkbox(&mut on, format!("우클릭 '{}' ({scope})", v.label.trim_start_matches("LiteSuite: "))).changed() {
                         self.settings.assoc_verbs.retain(|k| k != v.key);
                         if on {

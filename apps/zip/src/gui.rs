@@ -222,7 +222,7 @@ impl App {
         match archive::list(&path, password.as_deref()) {
             Ok(entries) => {
                 let totals = entries.iter().fold((0, 0), |t, e| (t.0 + e.size, t.1 + e.packed));
-                let images = entries.iter().filter(|e| !e.is_dir && is_image_name(&e.name)).count();
+                let images = entries.iter().filter(|e| !e.is_dir && suite_core::catalog::is_image_entry(&e.name)).count();
                 self.screen = Screen::Browse(Browse {
                     path,
                     kind,
@@ -638,11 +638,6 @@ impl App {
             }
         }
     }
-}
-
-/// 압축 속 이름이 그림 파일인가(확장자로 본다).
-fn is_image_name(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(_, ext)| suite_core::catalog::IMAGE_EXTS.iter().any(|x| x.eq_ignore_ascii_case(ext)))
 }
 
 fn home_ui(ui: &mut egui::Ui, action: &mut Option<Action>) {

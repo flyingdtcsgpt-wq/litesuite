@@ -17,7 +17,7 @@ case "$TARGET" in
   *apple*)   EXT="";     PLAT="macos" ;;
   *)         EXT="";     PLAT="linux64" ;;
 esac
-MODULES=(hub zip view imgopt pdf memo workspace hwp media player dedup capture)
+MODULES=(hub zip view imgopt pdf memo workspace hwp media player dedup capture find)
 
 cargo build --release --target "$TARGET"
 # 플레이어는 OpenGL 렌더러를 쓰는 별도 작업 공간(결과물은 같은 target 폴더로)

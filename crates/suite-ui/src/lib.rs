@@ -290,28 +290,58 @@ pub fn texture_from_rgba(ctx: &egui::Context, name: &str, w: u32, h: u32, rgba: 
     ctx.load_texture(name, img, egui::TextureOptions::LINEAR)
 }
 
-/// 탐색기에서 파일 위치 열기(파일이면 선택 상태로).
+#[cfg(windows)]
+fn wide(path: &std::path::Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
+/// 탐색기에서 파일 위치 열기(파일이면 선택 상태로, 폴더면 그 폴더를 연다).
 pub fn reveal(path: &std::path::Path) {
-    #[cfg(windows)]
-    {
-        let arg = if path.is_file() { format!("/select,{}", path.display()) } else { path.display().to_string() };
-        let _ = std::process::Command::new("explorer").arg(arg).spawn();
-    }
-    #[cfg(not(windows))]
-    {
-        let target = if path.is_file() { path.parent().unwrap_or(path) } else { path };
-        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-        let _ = std::process::Command::new(opener).arg(target).spawn();
+    if path.is_file() {
+        select_in_folder(path);
+    } else {
+        open_default(path);
     }
 }
 
-/// 파일을 OS 기본 프로그램으로 열기.
+/// 들어 있는 폴더를 열고 이 항목(파일이든 폴더든)을 선택해 보인다.
+pub fn select_in_folder(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+        // 셸에 경로를 그대로 넘긴다(명령줄을 거치지 않으므로 이름에 쉼표·따옴표·& 가 있어도 된다)
+        let w = wide(path);
+        let shown = unsafe {
+            let item = ILCreateFromPathW(w.as_ptr());
+            // 항목을 하나도 주지 않으면 `item` 자신을 부모 폴더에서 선택한다
+            let ok = !item.is_null() && SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0) >= 0;
+            if !item.is_null() {
+                ILFree(item);
+            }
+            ok
+        };
+        if !shown {
+            if let Some(dir) = path.parent() {
+                open_default(dir);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        open_default(path.parent().unwrap_or(path));
+    }
+}
+
+/// 파일을 OS 기본 프로그램으로 열기(폴더면 탐색기로).
 pub fn open_default(path: &std::path::Path) {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        // start의 첫 따옴표 인자는 창 제목
-        let _ = std::process::Command::new("cmd").args(["/C", "start", ""]).arg(path).creation_flags(0x0800_0000).spawn();
+        // `cmd /C start`를 쓰지 않는다: 이름에 & 나 ^ 가 든 파일이 명령으로 풀릴 수 있다
+        let w = wide(path);
+        unsafe {
+            windows_sys::Win32::UI::Shell::ShellExecuteW(std::ptr::null_mut(), std::ptr::null(), w.as_ptr(), std::ptr::null(), std::ptr::null(), windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+        }
     }
     #[cfg(not(windows))]
     {

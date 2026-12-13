@@ -57,20 +57,23 @@ pub fn plan(settings: &HubSettings) -> Plan {
             }
         }
         for v in verbs {
-            let command = format!("{} {} \"%1\"", quote(&exe), v.args);
-            let mut targets: Vec<String> = vec![];
+            // (키, 고른 것이 들어가는 자리). 폴더 안 빈 곳에서는 %1이 아니라 %V가 그 폴더다.
+            let mut targets: Vec<(String, &str)> = vec![];
             if v.exts.is_empty() {
-                targets.push(format!("*\\shell\\{}", v.key));
-                targets.push(format!("Directory\\shell\\{}", v.key));
+                targets.push((format!("*\\shell\\{}", v.key), "%1"));
+                targets.push((format!("Directory\\shell\\{}", v.key), "%1"));
+            } else if v.exts == catalog::FOLDER_ONLY {
+                targets.push((format!("Directory\\shell\\{}", v.key), "%1"));
+                targets.push((format!("Directory\\Background\\shell\\{}", v.key), "%V"));
             } else {
-                targets.extend(v.exts.iter().map(|e| format!("SystemFileAssociations\\.{e}\\shell\\{}", v.key)));
+                targets.extend(v.exts.iter().map(|e| (format!("SystemFileAssociations\\.{e}\\shell\\{}", v.key), "%1")));
             }
-            for t in targets {
+            for (t, what) in targets {
                 p.keys.push(RegKey {
                     path: t.clone(),
                     values: vec![(Some("MUIVerb".into()), v.label.to_string()), (Some("Icon".into()), quote(&exe)), (Some("MultiSelectModel".into()), "Player".into())],
                 });
-                p.keys.push(RegKey { path: format!("{t}\\command"), values: vec![(None, command.clone())] });
+                p.keys.push(RegKey { path: format!("{t}\\command"), values: vec![(None, format!("{} {} \"{what}\"", quote(&exe), v.args))] });
                 p.owned_roots.push(t);
             }
         }

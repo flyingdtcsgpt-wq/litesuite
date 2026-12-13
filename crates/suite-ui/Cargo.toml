@@ -14,3 +14,5 @@ pollster = "1"
 
 [target.'cfg(windows)'.dependencies]
 rfd.workspace = true
+# 파일 열기·폴더에서 보기(셸 API)
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }

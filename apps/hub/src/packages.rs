@@ -221,7 +221,7 @@ pub fn storage_areas() -> Vec<(&'static str, &'static str, PathBuf, bool)> {
         ("휴지통", "메모·워크스페이스에서 지운 것, 동기화가 덮어쓴 옛 사본", p.trash_dir(), true),
         ("공용 엔진", "PDFium·FFmpeg·libmpv", p.engines_dir(), false),
         ("모듈", "허브가 패키지로 설치한 모듈", p.modules_dir(), false),
-        ("이 기기 전용 자료", "서명·캐시·동기화 상태", p.local_dir(), false),
+        ("이 기기 전용 자료", "서명·캐시·파일 검색 색인·동기화 상태", p.local_dir(), false),
         ("워크스페이스", "문서·달력·마인드맵·가계부(동기화 대상)", p.workspace_dir(), false),
     ]
 }

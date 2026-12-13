@@ -2735,6 +2735,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-find"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "chrono",
+ "memchr",
+ "rayon",
+ "serde",
+ "serde_json",
+ "suite-core",
+ "suite-ui",
+ "trash",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "lite-hub"
 version = "0.1.0"
 dependencies = [
@@ -5088,6 +5105,7 @@ dependencies = [
  "pulldown-cmark",
  "rfd",
  "suite-core",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

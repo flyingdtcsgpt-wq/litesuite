@@ -3259,6 +3259,7 @@ dependencies = [
  "pulldown-cmark",
  "rfd",
  "suite-core",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-//! 스위트 12개 모듈의 정의. 허브가 설치·확장자 연결·안내에 사용한다.
+//! 스위트 13개 모듈의 정의. 허브가 설치·확장자 연결·안내에 사용한다.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Area { Core, ViewArchive, Convert, Knowledge }
@@ -37,9 +37,12 @@ pub struct ShellVerb {
     pub label: &'static str,
     /// 모듈에 넘길 인자(`%1` 앞에 붙음).
     pub args: &'static str,
-    /// 이 확장자들에만 표시. 비어 있으면 모든 파일(*)과 폴더에 표시.
+    /// 이 확장자들에만 표시. 비어 있으면 모든 파일(*)과 폴더에, [`FOLDER_ONLY`]면 폴더와 폴더 안 빈 곳에만 표시.
     pub exts: &'static [&'static str],
 }
+
+/// [`ShellVerb::exts`]에 넣는 표시: 폴더를 우클릭했을 때와 폴더 안 빈 곳을 우클릭했을 때만 보인다.
+pub const FOLDER_ONLY: &[&str] = &["<folder>"];
 
 #[derive(Debug, Clone, Copy)]
 pub struct ModuleDef {
@@ -67,6 +70,18 @@ pub const PACK_EXTS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz", "bz2", 
 pub const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico"];
 /// 이미지 뷰어가 더블클릭으로 여는 것: [`IMAGE_EXTS`] + [`COMIC_EXTS`].
 pub const VIEW_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico", "cbz", "cbr", "cb7", "cbt"];
+
+/// 압축 속 이름이 볼 수 있는 그림인가(확장자로 본다).
+/// 맥이 넣는 숨은 짝 파일(`__MACOSX/`, `._이름`)은 그림 확장자여도 아니다.
+pub fn is_image_entry(name: &str) -> bool {
+    let mut parts = name.split(['/', '\\']).filter(|s| !s.is_empty());
+    let Some(last) = parts.next_back() else { return false };
+    if last.starts_with("._") || parts.any(|dir| dir == "__MACOSX") {
+        return false;
+    }
+    last.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && IMAGE_EXTS.iter().any(|x| x.eq_ignore_ascii_case(ext)))
+}
+
 pub const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "avi", "mov", "wmv", "webm", "flv", "m4v", "ts", "mts", "m2ts", "mpg", "mpeg", "3gp", "ogv"];
 pub const AUDIO_EXTS: &[&str] = &["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "ac3", "mka", "aiff"];
 pub const MEDIA_EXTS: &[&str] = &[
@@ -120,6 +135,13 @@ pub const MODULES: &[ModuleDef] = &[
         summary: "영상·음악 재생, 재생 목록, 자막 불러오기·싱크, 구간 반복, 배속, 장면 저장, 이어 보기 (libmpv 엔진)",
         sync: SyncPolicy::SettingsOnly, open_exts: MEDIA_EXTS,
         verbs: &[ShellVerb { key: "LiteSuite.Player", label: "LiteSuite: 플레이어로 재생", args: "--collect gui", exts: MEDIA_EXTS }],
+    },
+    ModuleDef {
+        id: "find", exe: "lite-find", name: "파일 검색", area: Area::ViewArchive, phase: 3, implemented: true,
+        replaces: "Everything",
+        summary: "PC의 모든 파일·폴더를 이름으로 바로 찾기(치는 대로 결과), 초성·와일드카드·크기·날짜 조건, 휴지통에 있는 것도 찾아 되살리기",
+        sync: SyncPolicy::SettingsOnly, open_exts: &[],
+        verbs: &[ShellVerb { key: "LiteSuite.FindHere", label: "LiteSuite: 이 폴더에서 찾기", args: "", exts: FOLDER_ONLY }],
     },
     ModuleDef {
         id: "imgopt", exe: "lite-imgopt", name: "이미지 변환·최적화", area: Area::Convert, phase: 1, implemented: true,
@@ -187,6 +209,13 @@ mod tests {
         assert_eq!(PACK_EXTS, join(ARCHIVE_EXTS, COMIC_EXTS));
         assert_eq!(VIEW_EXTS, join(IMAGE_EXTS, COMIC_EXTS));
         assert_eq!(MEDIA_EXTS, join(VIDEO_EXTS, AUDIO_EXTS));
+    }
+
+    #[test]
+    fn pictures_inside_archives() {
+        assert!(is_image_entry("1권/003.JPG") && is_image_entry("표지.png") && is_image_entry("a\\b\\c.webp"));
+        assert!(!is_image_entry("__MACOSX/1권/._003.jpg") && !is_image_entry("1권/._003.jpg"));
+        assert!(!is_image_entry("읽어보세요.txt") && !is_image_entry("") && !is_image_entry("/") && !is_image_entry("jpg") && !is_image_entry("1권/.jpg"));
     }
 
     #[test]
