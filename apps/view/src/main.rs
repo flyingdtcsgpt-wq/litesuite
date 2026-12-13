@@ -192,16 +192,17 @@ impl Viewer {
 
     fn keys(&mut self, ctx: &egui::Context) {
         use egui::Key;
-        let (mods, pressed): (egui::Modifiers, Vec<Key>) = ctx.input(|i| {
-            (i.modifiers, i.events.iter().filter_map(|e| match e {
-                egui::Event::Key { key, pressed: true, .. } => Some(*key),
+        // Each key's own modifiers: the end-of-frame state misses a quick Ctrl+S.
+        let pressed: Vec<(Key, egui::Modifiers)> = ctx.input(|i| {
+            i.events.iter().filter_map(|e| match e {
+                egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
                 _ => None,
-            }).collect())
+            }).collect()
         });
         if ctx.egui_wants_keyboard_input() {
             return;
         }
-        for k in pressed {
+        for (k, mods) in pressed {
             match k {
                 Key::ArrowRight | Key::PageDown | Key::Space => self.go(1),
                 Key::ArrowLeft | Key::PageUp | Key::Backspace => self.go(-1),

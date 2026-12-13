@@ -11,13 +11,14 @@
 ## 2. 저장소 구성
 
 ```
-crates/suite-core   경로·설정·카탈로그·바구니·handoff·동기화·엔진 위치 (GUI 없음, 테스트 포함)
-crates/suite-ui     egui 공통: 한글 글꼴, 파일 대화상자, 끌어놓기, "보내기" 메뉴, 토스트
+crates/suite-core   경로·설정·카탈로그·바구니·handoff·동기화·엔진 위치·시스템 글꼴 찾기 (GUI 없음, 테스트 포함)
+crates/suite-ui     egui 공통: 한글 글꼴, 파일 대화상자, 끌어놓기, "보내기" 메뉴, 토스트, 단축키 판정
 apps/hub            lite-hub
 apps/zip            lite-zip     archive.rs(엔진) + gui.rs + main.rs(CLI)
 apps/view           lite-view    loader.rs(백그라운드 디코딩) + ui.rs
 apps/imgopt         lite-imgopt  engine.rs + gui.rs
-apps/pdf            lite-pdf     ops.rs(lopdf, 페이지 작업) + render.rs(PDFium, 그리기만)
+apps/pdf            lite-pdf     ops.rs(lopdf, 페이지 작업) + render.rs(PDFium, 그리기·글자 위치)
+                                 + annot.rs(주석 모델·좌표 변환·외관 스트림) + annot_ui.rs(도구·페이지 위 편집) + sign.rs(서명 보관·래스터화)
 apps/memo           lite-memo    doc.rs(인코딩·충돌) + markdown.rs
 apps/workspace      lite-workspace  문서·달력·마인드맵·가계부(평문 파일)
 apps/hwp            lite-hwp     hwp5.rs(OLE)·hwpx.rs(zip/XML) → model.rs → layout.rs(쪽 나누기) → 화면(gui.rs)·pdfout.rs
@@ -121,8 +122,15 @@ packages/index.json
 
 ## 8. 기능 범위 (컷라인)
 
-- **PDF:** 페이지 작업(합치기, 나누기, 순서, 회전, 삭제, 추출)과 이미지↔PDF. 주석·서명·형광펜은 다음 작업입니다.
+- **PDF:** 페이지 작업(합치기, 나누기, 순서, 회전, 삭제, 추출)과 이미지↔PDF, 주석과 손글씨 서명.
   편집은 lopdf, 그리기는 PDFium(동적 로드)으로 합니다. 그래서 PDFium이 없어도 편집은 됩니다.
+  주석은 사용자 공간(pt) 좌표로 들고 있고, 페이지마다 고유 번호(`Pick::uid`)에 붙어 있어 순서 바꾸기·회전·삭제를 따라갑니다.
+  저장할 때 표준 주석(Highlight·Underline·StrikeOut·Ink·Square·Circle·Line·FreeText)을 외관 스트림(/AP)과 함께 씁니다.
+  외관 스트림이 있으므로 어느 뷰어에서나 같게 보입니다. 글자는 시스템 글꼴의 윤곽선을 경로로 그려 한글도 깨지지 않습니다.
+  회전된 페이지(/Rotate와 화면 회전 모두)에서도 글자·서명이 화면 기준으로 똑바로 서도록 방향 벡터로 그립니다.
+  "굳혀 저장"이면 같은 외관을 Form XObject로 페이지 내용 뒤에 붙입니다. 서명(이미지 + SMask)은 늘 이렇게 굳힙니다.
+  형광펜·밑줄·취소선은 PDFium의 글자 상자를 줄 단위로 묶어 맞춥니다. 글자가 없으면 끈 영역을 씁니다.
+  기존 주석은 PDFium이 그려 보여 주고 저장 때 그대로 유지하지만, 고치지는 않습니다. 인증서 기반 전자 서명은 하지 않습니다.
 - **압축:** RAR은 풀기만 됩니다(라이선스 때문). ZIP 암호는 AES-256입니다. 7Z는 헤더까지 암호화합니다.
 - **이미지 최적화:** JPEG가 아닌 출력에서 원본보다 커지면 원본을 유지하는 옵션(`keep_if_larger`)이 있습니다.
 - **HWP:** 보기, 찾기, 텍스트 복사, PDF·PNG·TXT 내보내기만 합니다. 편집은 하지 않습니다.
@@ -145,11 +153,10 @@ packages/index.json
 
 ## 9. 다음 단계
 
-| 단계 | 모듈 | 준비된 것 |
-|---|---|---|
-| 1단계 남은 것 | PDF 주석·서명·형광펜 | PDFium 로드·렌더링, 페이지 뷰, 캡처의 tiny-skia 주석 그리기(`apps/capture/src/render.rs`) |
+설계 문서의 1·2·3단계는 모두 끝났습니다. PDF 주석·서명·형광펜까지 들어갔습니다.
 
-2단계(워크스페이스, HWP 뷰어, 미디어 변환, 미디어 플레이어)와 3단계(화면 캡처·OCR, 중복·이름 정리)는 끝났습니다.
+단축키는 `suite_ui::shortcut`이나 키 이벤트마다 딸린 modifiers로 판정합니다.
+`InputState::modifiers`는 프레임 끝 상태라서, Ctrl을 같은 프레임에 떼면 Ctrl+S 같은 단축키를 놓칩니다.
 
 새 모듈을 추가하는 절차:
 1. `apps/<id>`를 만들고 `suite_core::handoff::LaunchArgs::from_env()`로 입력을 받습니다.

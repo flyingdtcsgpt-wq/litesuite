@@ -5,7 +5,8 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
-use std::collections::BTreeMap;
+use crate::annot::{self, Annot, PageGeom};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +17,15 @@ pub struct Pick {
     pub page: u32,
     /// 추가 회전(90의 배수, 시계 방향)
     pub rotate: i64,
+    /// 이 페이지 자리의 고유 번호. 순서를 바꾸거나 지워도 주석이 따라다닌다.
+    pub uid: u32,
+}
+
+impl Pick {
+    pub fn new(src: usize, page: u32, rotate: i64) -> Pick {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+        Pick { src, page, rotate, uid: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }
+    }
 }
 
 /// 비밀번호 필요/오류 구분용.
@@ -75,8 +85,49 @@ fn flatten_inherited(doc: &Document, page_id: ObjectId) -> Result<Dictionary> {
     Ok(dict)
 }
 
+fn num(o: &Object) -> Option<f32> {
+    match o {
+        Object::Integer(i) => Some(*i as f32),
+        Object::Real(r) => Some(*r as f32),
+        _ => None,
+    }
+}
+
+fn rect_of(dict: &Dictionary, key: &[u8]) -> Option<[f32; 4]> {
+    let a = dict.get(key).ok()?.as_array().ok()?;
+    if a.len() != 4 {
+        return None;
+    }
+    let v: Vec<f32> = a.iter().filter_map(num).collect();
+    (v.len() == 4).then(|| [v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])])
+}
+
+/// 상속을 풀어 둔 페이지 사전에서 보이는 상자와 전체 회전을 얻는다.
+fn geom_of(dict: &Dictionary, extra_rot: i64) -> PageGeom {
+    let media = rect_of(dict, b"MediaBox").unwrap_or([0.0, 0.0, 595.0, 842.0]);
+    let r = match rect_of(dict, b"CropBox") {
+        // CropBox는 MediaBox 안으로 자른다
+        Some(c) => [c[0].max(media[0]), c[1].max(media[1]), c[2].min(media[2]), c[3].min(media[3])],
+        None => media,
+    };
+    let r = if r[2] - r[0] < 1.0 || r[3] - r[1] < 1.0 { media } else { r };
+    let base = dict.get(b"Rotate").ok().and_then(num).unwrap_or(0.0) as i64;
+    PageGeom { x0: r[0], y0: r[1], x1: r[2], y1: r[3], rot: (base + extra_rot).rem_euclid(360) / 90 * 90 }
+}
+
+/// 원본 문서 `page`(1부터)쪽의 모양. 추가 회전 `extra_rot` 포함.
+pub fn page_geom(doc: &Document, page: u32, extra_rot: i64) -> Option<PageGeom> {
+    let id = *doc.get_pages().get(&page)?;
+    Some(geom_of(&flatten_inherited(doc, id).ok()?, extra_rot))
+}
+
 /// 고른 페이지들로 새 문서를 만든다.
 pub fn compose(sources: &[&Document], picks: &[Pick]) -> Result<Document> {
+    compose_annotated(sources, picks, &HashMap::new(), false)
+}
+
+/// 주석까지 넣어 새 문서를 만든다. `annots`는 [`Pick::uid`]별 주석.
+pub fn compose_annotated(sources: &[&Document], picks: &[Pick], annots: &HashMap<u32, Vec<Annot>>, flatten: bool) -> Result<Document> {
     if picks.is_empty() {
         bail!("남는 페이지가 없습니다");
     }
@@ -104,7 +155,11 @@ pub fn compose(sources: &[&Document], picks: &[Pick]) -> Result<Document> {
             .and_then(|m| m.get(&p.page))
             .cloned()
             .ok_or_else(|| anyhow!("{}번 페이지가 없습니다", p.page))?;
-        let base = d.get(b"Rotate").and_then(Object::as_i64).unwrap_or(0);
+        let base = d.get(b"Rotate").ok().and_then(num).unwrap_or(0.0) as i64;
+        if let Some(list) = annots.get(&p.uid).filter(|l| !l.is_empty()) {
+            let g = geom_of(&d, p.rotate);
+            annot::apply(&mut out, &mut d, list, &g, flatten)?;
+        }
         d.set("Parent", pages_id);
         d.set("Rotate", (base + p.rotate).rem_euclid(360));
         // 주석이 옛 페이지를 가리키면 옛 트리 전체가 남으므로 /P 연결을 끊는다
@@ -162,7 +217,7 @@ pub fn parse_ranges(spec: &str, total: u32) -> Result<Vec<u32>> {
 }
 
 pub fn all_picks(src: usize, total: u32) -> Vec<Pick> {
-    (1..=total).map(|page| Pick { src, page, rotate: 0 }).collect()
+    (1..=total).map(|page| Pick::new(src, page, 0)).collect()
 }
 
 // ───────────────────── 이미지 → PDF ─────────────────────
@@ -388,7 +443,7 @@ mod tests {
 
         // 병합: a 전체 + b 1쪽(90° 회전) → 4쪽
         let mut picks = all_picks(0, 3);
-        picks.push(Pick { src: 1, page: 1, rotate: 90 });
+        picks.push(Pick::new(1, 1, 90));
         let mut m = compose(&[&a, &b], &picks).unwrap();
         let m_path = dir.join("merged.pdf");
         save(&mut m, &m_path).unwrap();
@@ -398,7 +453,7 @@ mod tests {
         assert_eq!(m.get_dictionary(last).unwrap().get(b"Rotate").unwrap().as_i64().unwrap(), 90);
 
         // 순서 변경 + 삭제: 3,1
-        let picks: Vec<Pick> = parse_ranges("3,1", 4).unwrap().into_iter().map(|page| Pick { src: 0, page, rotate: 0 }).collect();
+        let picks: Vec<Pick> = parse_ranges("3,1", 4).unwrap().into_iter().map(|page| Pick::new(0, page, 0)).collect();
         let r = compose(&[&m], &picks).unwrap();
         assert_eq!(page_count(&r), 2);
 

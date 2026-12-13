@@ -232,15 +232,16 @@ impl App {
     fn keys(&mut self, ctx: &egui::Context, avail_w: f32) {
         let typing = ctx.memory(|m| m.focused().is_some());
         let (open, find, f3, shift, zin, zout, zfit, pgup, pgdn, home, end) = ctx.input(|i| {
-            let cmd = i.modifiers.command;
+            use egui::Key;
+            let cmd = |k| suite_ui::shortcut(i, true, false, k) || suite_ui::shortcut(i, true, true, k);
             (
-                cmd && i.key_pressed(egui::Key::O),
-                cmd && i.key_pressed(egui::Key::F),
-                i.key_pressed(egui::Key::F3),
-                i.modifiers.shift,
-                cmd && (i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals)),
-                cmd && i.key_pressed(egui::Key::Minus),
-                cmd && i.key_pressed(egui::Key::Num0),
+                cmd(Key::O),
+                cmd(Key::F),
+                i.key_pressed(Key::F3),
+                suite_ui::shortcut(i, false, true, Key::F3),
+                cmd(Key::Plus) || cmd(Key::Equals),
+                cmd(Key::Minus),
+                cmd(Key::Num0),
                 !typing && i.key_pressed(egui::Key::PageUp),
                 !typing && i.key_pressed(egui::Key::PageDown),
                 !typing && i.key_pressed(egui::Key::Home),

@@ -48,3 +48,17 @@ pub fn page_size(doc: &PdfDocument<'static>, index: u32, rotate: i64) -> Option<
 pub fn open_bytes(bytes: Vec<u8>, password: Option<&str>) -> Result<PdfDocument<'static>> {
     engine()?.load_pdf_from_byte_vec(bytes, password).map_err(|e| anyhow!("{e}"))
 }
+
+/// 페이지의 글자와 상자(사용자 공간 pt). 형광펜이 글자 줄에 맞게 붙도록 쓴다.
+pub fn page_chars(doc: &PdfDocument<'static>, index: u32) -> Vec<crate::annot::CharBox> {
+    let Ok(page) = doc.pages().get(index as i32) else { return vec![] };
+    let Ok(text) = page.text() else { return vec![] };
+    text.chars()
+        .iter()
+        .filter_map(|c| {
+            let ch = c.unicode_char()?;
+            let b = c.loose_bounds().ok()?;
+            Some(crate::annot::CharBox { ch, b: [b.left().value, b.bottom().value, b.right().value, b.top().value] })
+        })
+        .collect()
+}

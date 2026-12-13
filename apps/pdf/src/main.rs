@@ -15,9 +15,12 @@
 //! lite-pdf info    a.pdf
 //! ```
 
+mod annot;
+mod annot_ui;
 mod gui;
 mod ops;
 mod render;
+mod sign;
 
 use anyhow::{bail, Context, Result};
 use ops::Pick;
@@ -129,7 +132,7 @@ fn cli(sub: &str, args: &[OsString]) -> Result<()> {
             std::fs::create_dir_all(&dir)?;
             let stem = f.file_stem().unwrap_or_default().to_string_lossy().into_owned();
             for (i, g) in groups.iter().enumerate() {
-                let picks: Vec<Pick> = g.iter().map(|&page| Pick { src: 0, page, rotate: 0 }).collect();
+                let picks: Vec<Pick> = g.iter().map(|&page| Pick::new(0, page, 0)).collect();
                 let mut out = ops::compose(&[&d], &picks)?;
                 let p = suite_core::fsutil::unique_path(&dir.join(format!("{stem}_{:02}.pdf", i + 1)));
                 ops::save(&mut out, &p)?;
@@ -142,10 +145,10 @@ fn cli(sub: &str, args: &[OsString]) -> Result<()> {
             let total = ops::page_count(&d);
             let picks: Vec<Pick> = match sub {
                 "extract" => ops::parse_ranges(c.opts.get("pages").context("--pages")?, total)?
-                    .into_iter().map(|page| Pick { src: 0, page, rotate: 0 }).collect(),
+                    .into_iter().map(|page| Pick::new(0, page, 0)).collect(),
                 "delete" => {
                     let del = ops::parse_ranges(c.opts.get("pages").context("--pages")?, total)?;
-                    (1..=total).filter(|p| !del.contains(p)).map(|page| Pick { src: 0, page, rotate: 0 }).collect()
+                    (1..=total).filter(|p| !del.contains(p)).map(|page| Pick::new(0, page, 0)).collect()
                 }
                 "rotate" => {
                     let angle: i64 = c.opts.get("angle").and_then(|a| a.parse().ok()).unwrap_or(90);
@@ -153,10 +156,10 @@ fn cli(sub: &str, args: &[OsString]) -> Result<()> {
                         Some(r) => ops::parse_ranges(r, total)?,
                         None => (1..=total).collect(),
                     };
-                    (1..=total).map(|page| Pick { src: 0, page, rotate: if sel.contains(&page) { angle } else { 0 } }).collect()
+                    (1..=total).map(|page| Pick::new(0, page, if sel.contains(&page) { angle } else { 0 })).collect()
                 }
                 _ => ops::parse_ranges(c.opts.get("order").context("--order")?, total)?
-                    .into_iter().map(|page| Pick { src: 0, page, rotate: 0 }).collect(),
+                    .into_iter().map(|page| Pick::new(0, page, 0)).collect(),
             };
             let mut out = ops::compose(&[&d], &picks)?;
             let path = c.out.unwrap_or_else(|| sibling(&f, &format!("_{sub}")));

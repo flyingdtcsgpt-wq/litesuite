@@ -20,25 +20,13 @@ pub fn setup_fonts(ctx: &egui::Context) {
 
 /// 기본 글꼴 + 시스템 한글 글꼴("korean") 정의. 모듈이 글꼴을 더 얹을 때 쓴다.
 pub fn font_definitions() -> egui::FontDefinitions {
-    let candidates: &[(&str, u32)] = &[
-        (r"C:\Windows\Fonts\malgun.ttf", 0),
-        (r"C:\Windows\Fonts\gulim.ttc", 0),
-        ("/System/Library/Fonts/AppleSDGothicNeo.ttc", 0),
-        ("/usr/share/fonts/truetype/nanum/NanumGothic.ttf", 0),
-        ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 1),
-        ("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 1),
-        ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
-    ];
     let mut fonts = egui::FontDefinitions::default();
-    for (path, index) in candidates {
-        if let Ok(bytes) = std::fs::read(path) {
-            let mut data = egui::FontData::from_owned(bytes);
-            data.index = *index;
-            fonts.font_data.insert("korean".into(), Arc::new(data));
-            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-                fonts.families.entry(family).or_default().push("korean".into());
-            }
-            break;
+    if let Some(f) = suite_core::fonts::regular() {
+        let mut data = egui::FontData::from_static(f.data);
+        data.index = f.index;
+        fonts.font_data.insert("korean".into(), Arc::new(data));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push("korean".into());
         }
     }
     fonts
@@ -67,6 +55,16 @@ pub fn native_options(app_id: &str, size: [f32; 2]) -> eframe::NativeOptions {
 }
 
 /// 이번 프레임에 끌어다 놓은 파일 경로들.
+/// True when `key` was pressed this frame with Ctrl/Cmd and Shift exactly as given.
+/// Checks each key event's own modifiers: `InputState::modifiers` is the state at the end
+/// of the frame, which misses a shortcut whose modifier was released in the same frame.
+pub fn shortcut(i: &egui::InputState, command: bool, shift: bool, key: egui::Key) -> bool {
+    i.events.iter().any(|e| {
+        matches!(e, egui::Event::Key { key: k, pressed: true, modifiers, .. }
+            if *k == key && modifiers.command == command && modifiers.shift == shift)
+    })
+}
+
 pub fn dropped_files(ctx: &egui::Context) -> Vec<PathBuf> {
     ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect())
 }

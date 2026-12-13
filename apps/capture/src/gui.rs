@@ -880,14 +880,17 @@ impl App {
     fn editor_keys(&mut self, ctx: &egui::Context) {
         let typing = ctx.memory(|m| m.focused().is_some()) || self.ed.as_ref().is_some_and(|e| e.text.is_some());
         let (undo, redo, copy, save, save_as, tool) = ctx.input(|i| {
-            let cmd = i.modifiers.command;
-            let tool = if !cmd && !i.modifiers.alt { Tool::ALL.into_iter().find(|t| i.key_pressed(t.key())) } else { None };
+            let sc = |cmd, shift, k| suite_ui::shortcut(i, cmd, shift, k);
+            let tool = Tool::ALL.into_iter().find(|t| {
+                i.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: true, modifiers, .. }
+                    if *key == t.key() && !modifiers.command && !modifiers.alt))
+            });
             (
-                cmd && !i.modifiers.shift && i.key_pressed(Key::Z),
-                cmd && (i.key_pressed(Key::Y) || (i.modifiers.shift && i.key_pressed(Key::Z))),
-                cmd && i.key_pressed(Key::C) || i.events.iter().any(|e| matches!(e, egui::Event::Copy)),
-                cmd && !i.modifiers.shift && i.key_pressed(Key::S),
-                cmd && i.modifiers.shift && i.key_pressed(Key::S),
+                sc(true, false, Key::Z),
+                sc(true, false, Key::Y) || sc(true, true, Key::Y) || sc(true, true, Key::Z),
+                sc(true, false, Key::C) || i.events.iter().any(|e| matches!(e, egui::Event::Copy)),
+                sc(true, false, Key::S),
+                sc(true, true, Key::S),
                 tool,
             )
         });

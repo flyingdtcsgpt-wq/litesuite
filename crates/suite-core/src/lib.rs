@@ -15,6 +15,7 @@
 pub mod basket;
 pub mod catalog;
 pub mod engines;
+pub mod fonts;
 pub mod fsutil;
 pub mod handoff;
 pub mod paths;

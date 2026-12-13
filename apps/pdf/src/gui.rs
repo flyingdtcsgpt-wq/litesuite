@@ -1,6 +1,8 @@
 //! PDF 뷰어·편집 창: 왼쪽 썸네일(다중 선택·회전·삭제·순서), 가운데 페이지 보기.
 //! 편집은 원본을 건드리지 않고 [`Pick`] 목록으로 들고 있다가 저장할 때 한 번에 만든다.
 
+use crate::annot::PageGeom;
+use crate::annot_ui::AnnotUi;
 use crate::ops::{self, Pick};
 use crate::render;
 use pdfium_render::prelude::PdfDocument;
@@ -70,6 +72,9 @@ struct App {
     saved_path: Option<PathBuf>,
     /// 새로 만든 문서(이미지→PDF, 병합)라 원본 저장이 없는 상태
     is_new: bool,
+    /// 주석(형광펜·펜·도형·글자·서명)
+    au: AnnotUi,
+    geoms: HashMap<(usize, u32), Option<PageGeom>>,
 }
 
 impl App {
@@ -92,6 +97,8 @@ impl App {
             password_prompt: None,
             saved_path: None,
             is_new: false,
+            au: AnnotUi::new(),
+            geoms: HashMap::new(),
         };
         match start {
             Start::Open(files) => {
@@ -170,7 +177,17 @@ impl App {
 
     fn compose(&self, picks: &[Pick]) -> anyhow::Result<lopdf::Document> {
         let docs: Vec<&lopdf::Document> = self.sources.iter().map(|s| &s.doc).collect();
-        ops::compose(&docs, picks)
+        ops::compose_annotated(&docs, picks, &self.au.annots, self.au.s.flatten)
+    }
+
+    /// 페이지 모양(보이는 상자, 전체 회전)
+    fn geom(&mut self, p: Pick) -> Option<PageGeom> {
+        let sources = &self.sources;
+        let g = *self.geoms.entry((p.src, p.page)).or_insert_with(|| ops::page_geom(&sources[p.src].doc, p.page, 0));
+        g.map(|mut g| {
+            g.rot = (g.rot + p.rotate).rem_euclid(360);
+            g
+        })
     }
 
     fn default_name(&self, suffix: &str) -> String {
@@ -185,6 +202,7 @@ impl App {
     }
 
     fn save_as(&mut self, ctx: &egui::Context, picks: Vec<Pick>, suffix: &str) -> Option<PathBuf> {
+        self.au.commit_text();
         let path = dialog::save_file(&self.default_name(suffix), &[("PDF", &["pdf"])])?;
         let path = if suite_core::fsutil::ext_lower(&path) == "pdf" { path } else { path.with_extension("pdf") };
         match self.compose(&picks).and_then(|mut d| ops::save(&mut d, &path)) {
@@ -201,6 +219,7 @@ impl App {
 
     /// 원본이 하나뿐이면 그 파일에 덮어쓴다(원본은 메모리에 있으므로 안전).
     fn save_in_place(&mut self, ctx: &egui::Context) {
+        self.au.commit_text();
         let target = match (&self.saved_path, self.sources.as_slice()) {
             (Some(p), _) => Some(p.clone()),
             (None, [one]) if !self.is_new => one.path.clone(),
@@ -342,6 +361,13 @@ impl suite_ui::eframe::App for App {
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
 
         self.toolbar(ui);
+        if !self.pages.is_empty() {
+            egui::Panel::top("annot_tools").show(ui, |ui| {
+                ui.add_space(2.0);
+                self.au.toolbar(ui);
+                ui.add_space(2.0);
+            });
+        }
         if let Some(err) = self.engine_error.clone() {
             egui::Panel::top("engine").show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -355,14 +381,25 @@ impl suite_ui::eframe::App for App {
         }
         self.status(ui);
         self.thumbnails(ui);
+        if self.au.active_sign_panel() {
+            egui::Panel::right("sign").resizable(false).exact_size(230.0).show(ui, |ui| self.au.sign_panel(ui));
+        }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::from_gray(60))).show(ui, |ui| self.page_view(ui));
         self.password_modal(&ctx);
+        if self.au.changed {
+            self.au.changed = false;
+            self.dirty = true;
+        }
+        if let Some(m) = self.au.message.take() {
+            self.toast.show(&ctx, m);
+        }
         suite_ui::drop_overlay(&ctx, "놓으면 페이지 뒤에 추가 (PDF·이미지)");
         self.toast.ui(&ctx);
     }
 
     fn on_exit(&mut self) {
         let _ = settings::save("pdf", &Some(self.img_opts));
+        self.au.save_settings();
     }
 }
 
@@ -372,13 +409,17 @@ impl App {
             return;
         }
         use egui::Key;
-        let (mods, keys): (egui::Modifiers, Vec<Key>) = ctx.input(|i| {
-            (i.modifiers, i.events.iter().filter_map(|e| match e {
-                egui::Event::Key { key, pressed: true, .. } => Some(*key),
+        // 수정 키는 프레임 끝 상태가 아니라 키 이벤트마다 실린 것을 쓴다(빠르게 누르면 같은 프레임에 Ctrl이 떼어짐)
+        let keys: Vec<(Key, egui::Modifiers)> = ctx.input(|i| {
+            i.events.iter().filter_map(|e| match e {
+                egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
                 _ => None,
-            }).collect())
+            }).collect()
         });
-        for k in keys {
+        for (k, mods) in keys {
+            if self.au.key(k, mods) {
+                continue;
+            }
             match k {
                 Key::PageDown | Key::ArrowRight | Key::ArrowDown if !mods.alt => self.current = (self.current + 1).min(self.pages.len().saturating_sub(1)),
                 Key::PageUp | Key::ArrowLeft | Key::ArrowUp if !mods.alt => self.current = self.current.saturating_sub(1),
@@ -555,6 +596,10 @@ impl App {
                     ui.weak(format!("· {sel}쪽 선택"));
                 }
                 ui.weak(format!("· 원본 {}개", self.sources.len()));
+                let n = self.au.count();
+                if n > 0 {
+                    ui.weak(format!("· 새 주석 {n}개"));
+                }
                 if let Some(p) = self.pages.get(self.current) {
                     ui.weak(format!("· {} {}쪽", self.sources[p.src].name, p.page));
                 }
@@ -655,19 +700,28 @@ impl App {
         let px = (((display_w * ppp) as u32).div_ceil(64) * 64).min(6000);
         let key = (p.src, p.page, p.rotate, px);
         let tex = self.texture(&ctx, key, false);
+        let geom = self.geom(p);
+        self.au.on_page(p.uid);
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(12.0);
                 match tex {
                     Some(t) => {
                         let s = t.resolution_vec2();
-                        ui.image((t.id(), s * (display_w / s.x)));
+                        let (r, resp) = ui.allocate_exact_size(s * (display_w / s.x), egui::Sense::click_and_drag());
+                        ui.painter().image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                        if let Some(g) = geom {
+                            self.au.overlay(ui, r, &resp, p, g, self.sources[p.src].view.as_ref());
+                        }
                     }
                     None => {
                         let h = display_w * size_pt.1 / size_pt.0;
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(display_w, h), egui::Sense::hover());
+                        let (r, resp) = ui.allocate_exact_size(egui::vec2(display_w, h), egui::Sense::click_and_drag());
                         ui.painter().rect_filled(r, 0.0, egui::Color32::WHITE);
                         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("{}쪽\n(미리보기 엔진 없음)", self.current + 1), egui::FontId::proportional(18.0), egui::Color32::GRAY);
+                        if let Some(g) = geom {
+                            self.au.overlay(ui, r, &resp, p, g, None);
+                        }
                     }
                 }
                 ui.add_space(12.0);

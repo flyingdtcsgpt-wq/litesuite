@@ -94,7 +94,7 @@ pub const MODULES: &[ModuleDef] = &[
     ModuleDef {
         id: "pdf", exe: "lite-pdf", name: "PDF 뷰어·툴킷", area: Area::ViewArchive, phase: 1, implemented: true,
         replaces: "PDF 뷰어·편집기",
-        summary: "열람(PDFium), 병합·분할·순서 변경·회전·삭제, 이미지→PDF, 이미지 추출",
+        summary: "열람(PDFium), 병합·분할·순서 변경·회전·삭제, 이미지→PDF, 이미지 추출, 형광펜·펜·도형·글자 주석, 손글씨 서명",
         sync: SyncPolicy::SettingsOnly, open_exts: &["pdf"],
         verbs: &[
             ShellVerb { key: "LiteSuite.PdfFromImages", label: "LiteSuite: 이미지를 PDF로 묶기", args: "--collect img2pdf", exts: IMAGE_EXTS },

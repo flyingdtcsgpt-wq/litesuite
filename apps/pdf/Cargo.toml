@@ -13,3 +13,6 @@ image.workspace = true
 lopdf.workspace = true
 pdfium-render.workspace = true
 flate2.workspace = true
+chrono.workspace = true
+ttf-parser = "0.25"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }

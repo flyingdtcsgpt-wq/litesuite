@@ -51,27 +51,9 @@ pub struct Font {
 pub fn font() -> Option<&'static Font> {
     static F: OnceLock<Option<Font>> = OnceLock::new();
     F.get_or_init(|| {
-        let candidates: &[(&str, u32)] = &[
-            (r"C:\Windows\Fonts\malgunbd.ttf", 0),
-            (r"C:\Windows\Fonts\malgun.ttf", 0),
-            (r"C:\Windows\Fonts\gulim.ttc", 0),
-            ("/System/Library/Fonts/AppleSDGothicNeo.ttc", 0),
-            ("/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf", 0),
-            ("/usr/share/fonts/truetype/nanum/NanumGothic.ttf", 0),
-            ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 1),
-            ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 1),
-            ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
-            ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
-        ];
-        for (p, i) in candidates {
-            if let Ok(bytes) = std::fs::read(p) {
-                let data: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-                if ttf_parser::Face::parse(data, *i).is_ok() {
-                    return Some(Font { data, index: *i });
-                }
-            }
-        }
-        None
+        let f = suite_core::fonts::bold()?;
+        ttf_parser::Face::parse(f.data, f.index).ok()?;
+        Some(Font { data: f.data, index: f.index })
     })
     .as_ref()
 }
