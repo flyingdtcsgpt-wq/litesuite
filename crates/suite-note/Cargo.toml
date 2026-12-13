@@ -1,0 +1,13 @@
+[package]
+name = "suite-note"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 노트 편집기 공통: 그림·녹음이 보이는 마크다운 편집기, 계산, 첨부 파일"
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+# 메모 속 그림 풀기와 PNG 저장(색 관리·고급 압축은 쓰지 않는다)
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }

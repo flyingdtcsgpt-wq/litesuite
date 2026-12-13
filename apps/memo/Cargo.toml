@@ -11,3 +11,4 @@ anyhow.workspace = true
 serde.workspace = true
 chrono.workspace = true
 walkdir.workspace = true
+suite-note.workspace = true

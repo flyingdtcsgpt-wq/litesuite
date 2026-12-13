@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/suite-core", "crates/suite-ui", "crates/suite-image", "crates/suite-archive", "apps/*"]
+members = ["crates/suite-core", "crates/suite-ui", "crates/suite-image", "crates/suite-archive", "crates/suite-note", "apps/*"]
 # 플레이어는 OpenGL(glow) 렌더러를 켜야 해서 따로 빌드한다(기능 통합으로 다른 모듈이 바뀌지 않게).
 exclude = ["apps/player"]
 
@@ -15,6 +15,7 @@ suite-ui = { path = "crates/suite-ui" }
 suite-image = { path = "crates/suite-image" }
 # RAR(unrar)은 실행 파일 쪽 기능(rar)으로 켠다
 suite-archive = { path = "crates/suite-archive", default-features = false }
+suite-note = { path = "crates/suite-note" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"

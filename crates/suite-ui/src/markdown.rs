@@ -39,6 +39,12 @@ pub fn wiki_to_links(text: &str) -> String {
 
 /// 미리보기를 그리고, 웹 주소가 아닌 링크(`wiki:이름`, 상대 경로)를 누르면 그 주소를 돌려준다.
 pub fn show_links(ui: &mut egui::Ui, text: &str, base_size: f32) -> Option<String> {
+    show_with(ui, text, base_size, &mut |_, _, _| false)
+}
+
+/// [`show_links`]와 같되, 그림(`![설명](주소)`)을 만나면 `image(ui, 주소, 설명)`을 부른다.
+/// 그렸으면 true를 돌려준다. false면 설명만 글로 보인다.
+pub fn show_with(ui: &mut egui::Ui, text: &str, base_size: f32, image: &mut dyn FnMut(&mut egui::Ui, &str, &str) -> bool) -> Option<String> {
     let clicked: std::cell::RefCell<Option<String>> = Default::default();
     let text = wiki_to_links(text);
     let text = text.as_str();
@@ -49,6 +55,8 @@ pub fn show_links(ui: &mut egui::Ui, text: &str, base_size: f32) -> Option<Strin
     let mut in_code_block = false;
     let mut code_buf = String::new();
     let mut pending_prefix = String::new();
+    // 그림 안에 있는 동안: (주소, 지금까지 모은 설명)
+    let mut picture: Option<(String, String)> = None;
 
     let flush = |ui: &mut egui::Ui, line: &mut Vec<(String, Style)>, prefix: &mut String, quote: usize| {
         if line.is_empty() && prefix.is_empty() {
@@ -97,6 +105,7 @@ pub fn show_links(ui: &mut egui::Ui, text: &str, base_size: f32) -> Option<Strin
                 Tag::Emphasis => st.emph = true,
                 Tag::Strikethrough => st.strike = true,
                 Tag::Link { dest_url, .. } => st.link = Some(dest_url.to_string()),
+                Tag::Image { dest_url, .. } => picture = Some((dest_url.to_string(), String::new())),
                 Tag::BlockQuote(_) => st.quote += 1,
                 Tag::CodeBlock(_) => { in_code_block = true; code_buf.clear(); }
                 Tag::List(start) => list_stack.push(start),
@@ -118,6 +127,14 @@ pub fn show_links(ui: &mut egui::Ui, text: &str, base_size: f32) -> Option<Strin
                 TagEnd::Emphasis => st.emph = false,
                 TagEnd::Strikethrough => st.strike = false,
                 TagEnd::Link => st.link = None,
+                TagEnd::Image => {
+                    if let Some((url, alt)) = picture.take() {
+                        flush(ui, &mut line, &mut pending_prefix, st.quote);
+                        if !image(ui, &url, &alt) {
+                            line.push((format!("🖼 {alt}"), Style { link: st.link.clone(), ..Default::default() }));
+                        }
+                    }
+                }
                 TagEnd::BlockQuote(_) => { flush(ui, &mut line, &mut pending_prefix, st.quote); st.quote = st.quote.saturating_sub(1); }
                 TagEnd::CodeBlock => {
                     in_code_block = false;
@@ -133,7 +150,9 @@ pub fn show_links(ui: &mut egui::Ui, text: &str, base_size: f32) -> Option<Strin
                 _ => {}
             },
             Event::Text(t) => {
-                if in_code_block {
+                if let Some((_, alt)) = &mut picture {
+                    alt.push_str(&t);
+                } else if in_code_block {
                     code_buf.push_str(&t);
                 } else {
                     line.push((t.to_string(), Style { strong: st.strong, emph: st.emph, strike: st.strike, code: false, heading: st.heading, link: st.link.clone(), quote: st.quote }));

@@ -191,7 +191,7 @@ pub const MODULES: &[ModuleDef] = &[
     ModuleDef {
         id: "memo", exe: "lite-memo", name: "초경량 메모장", area: Area::Knowledge, phase: 1, implemented: true,
         replaces: "메모장",
-        summary: "즉시 실행 평문·마크다운 편집, 스크래치패드, 워크스페이스 폴더 공유",
+        summary: "바로 뜨는 평문·마크다운 메모 — 그림·스케치·할 일·계산, 스크래치패드, 워크스페이스 폴더 공유",
         sync: SyncPolicy::Workspace, open_exts: &["md", "txt"], verbs: &[],
     },
     ModuleDef {

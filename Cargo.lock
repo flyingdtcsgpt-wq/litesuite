@@ -3092,6 +3092,7 @@ dependencies = [
  "chrono",
  "serde",
  "suite-core",
+ "suite-note",
  "suite-ui",
  "walkdir",
 ]
@@ -5463,6 +5464,17 @@ dependencies = [
  "moxcms",
  "mozjpeg-rs",
  "rayon",
+]
+
+[[package]]
+name = "suite-note"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "image",
+ "suite-core",
+ "suite-ui",
 ]
 
 [[package]]
