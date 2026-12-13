@@ -2709,6 +2709,7 @@ dependencies = [
  "suite-ui",
  "tiny-skia",
  "ttf-parser",
+ "webp",
  "windows",
  "windows-sys 0.61.2",
  "x11rb",
@@ -2840,9 +2841,11 @@ name = "lite-view"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cc",
  "image",
  "kamadak-exif",
  "serde",
+ "suite-archive",
  "suite-core",
  "suite-image",
  "suite-ui",
@@ -2865,24 +2868,14 @@ name = "lite-zip"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bzip2",
  "cc",
- "chrono",
  "egui_extras",
  "encoding_rs",
- "flate2",
  "image",
- "lzma-rust2 0.26.1",
- "rayon",
- "ruzstd",
  "serde",
- "sevenz-rust2",
+ "suite-archive",
  "suite-core",
  "suite-ui",
- "tar",
- "unrar",
- "walkdir",
- "zip",
 ]
 
 [[package]]
@@ -5035,6 +5028,26 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+
+[[package]]
+name = "suite-archive"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bzip2",
+ "chrono",
+ "encoding_rs",
+ "flate2",
+ "lzma-rust2 0.26.1",
+ "rayon",
+ "ruzstd",
+ "sevenz-rust2",
+ "suite-core",
+ "tar",
+ "unrar",
+ "walkdir",
+ "zip",
+]
 
 [[package]]
 name = "suite-core"

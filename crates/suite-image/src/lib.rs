@@ -8,6 +8,8 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use std::path::Path;
 
 pub type Reader = ImageReader<std::io::BufReader<std::fs::File>>;
+/// 메모리에 올라와 있는 이미지 파일 내용(압축 파일에서 꺼낸 그림 등)을 읽는 쪽.
+pub type BytesReader<'a> = ImageReader<std::io::Cursor<&'a [u8]>>;
 
 /// 확장자가 아니라 내용으로 형식을 알아낸다.
 pub fn open(path: &Path) -> Result<(Reader, ImageFormat)> {
@@ -16,10 +18,17 @@ pub fn open(path: &Path) -> Result<(Reader, ImageFormat)> {
     Ok((reader, fmt))
 }
 
+/// [`open`]의 메모리판: 이미지 파일 내용 그대로를 받는다.
+pub fn open_bytes(bytes: &[u8]) -> Result<(BytesReader<'_>, ImageFormat)> {
+    let reader = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let fmt = reader.format().context("알 수 없는 이미지 형식")?;
+    Ok((reader, fmt))
+}
+
 /// 방향만 바로잡은 이미지와, 들어 있던 색 프로필(ICC).
 ///
 /// 크게 줄여서 쓸 때는 줄인 다음에 [`convert_to_srgb`]를 부르면 색 변환이 훨씬 빠르다.
-pub fn decode_with_profile(reader: Reader) -> Result<(DynamicImage, Option<Vec<u8>>)> {
+pub fn decode_with_profile<R: std::io::BufRead + std::io::Seek>(reader: ImageReader<R>) -> Result<(DynamicImage, Option<Vec<u8>>)> {
     let mut dec = reader.into_decoder().context("지원하지 않는 이미지 형식")?;
     let orientation = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let icc = dec.icc_profile().ok().flatten();
@@ -29,7 +38,7 @@ pub fn decode_with_profile(reader: Reader) -> Result<(DynamicImage, Option<Vec<u
 }
 
 /// 방향을 바로잡고 색을 sRGB로 맞춘 이미지.
-pub fn decode(reader: Reader) -> Result<DynamicImage> {
+pub fn decode<R: std::io::BufRead + std::io::Seek>(reader: ImageReader<R>) -> Result<DynamicImage> {
     let (mut img, icc) = decode_with_profile(reader)?;
     if let Some(icc) = icc {
         convert_to_srgb(&mut img, &icc);
@@ -40,6 +49,12 @@ pub fn decode(reader: Reader) -> Result<DynamicImage> {
 /// 방향을 바로잡고 색을 sRGB로 맞춘 이미지.
 pub fn load(path: &Path) -> Result<(DynamicImage, ImageFormat)> {
     let (reader, fmt) = open(path)?;
+    Ok((decode(reader)?, fmt))
+}
+
+/// [`load`]의 메모리판.
+pub fn load_bytes(bytes: &[u8]) -> Result<(DynamicImage, ImageFormat)> {
+    let (reader, fmt) = open_bytes(bytes)?;
     Ok((decode(reader)?, fmt))
 }
 

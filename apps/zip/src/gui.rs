@@ -75,6 +75,8 @@ struct Browse {
     entries: Vec<EntryInfo>,
     /// 원본 크기 합계, 압축된 크기 합계(목록을 읽을 때 한 번만 센다)
     totals: (u64, u64),
+    /// 그림 파일 수(있으면 이미지 뷰어로 넘겨 볼 수 있다)
+    images: usize,
     password: Option<String>,
     filter: String,
     /// 지금 검색어로 걸러 낸 줄 번호. 검색어가 바뀔 때만 다시 만든다(항목이 수만 개여도 프레임마다 훑지 않게).
@@ -220,11 +222,13 @@ impl App {
         match archive::list(&path, password.as_deref()) {
             Ok(entries) => {
                 let totals = entries.iter().fold((0, 0), |t, e| (t.0 + e.size, t.1 + e.packed));
+                let images = entries.iter().filter(|e| !e.is_dir && is_image_name(&e.name)).count();
                 self.screen = Screen::Browse(Browse {
                     path,
                     kind,
                     entries,
                     totals,
+                    images,
                     password,
                     filter: String::new(),
                     shown: None,
@@ -394,13 +398,15 @@ enum Action {
     SaveEntry(String),
     Preview(usize),
     StartCompress,
+    /// 압축 속 그림을 풀지 않고 이미지 뷰어로 넘겨 본다
+    ViewImages,
 }
 
 impl App {
     fn apply(&mut self, a: Action, ctx: &egui::Context) {
         match a {
             Action::OpenDialog => {
-                if let Some(p) = dialog::pick_file(&[("압축 파일", suite_core::catalog::ARCHIVE_EXTS)]) {
+                if let Some(p) = dialog::pick_file(&[("압축 파일", suite_core::catalog::PACK_EXTS)]) {
                     self.open_archive(p, None);
                 }
             }
@@ -423,6 +429,11 @@ impl App {
                 let pw = b.password.clone();
                 let (title, run) = App::extract_job(b.path.clone(), dest);
                 self.start_job(title, run, pw, false);
+            }
+            Action::ViewImages => {
+                let Screen::Browse(b) = &self.screen else { return };
+                let r = suite_core::handoff::send_files("view", "zip", std::slice::from_ref(&b.path));
+                self.toast.show(ctx, r.map(|_| "이미지 뷰어로 열었습니다".to_string()).unwrap_or_else(|e| format!("{e:#}")));
             }
             Action::Test => {
                 let Screen::Browse(b) = &self.screen else { return };
@@ -505,6 +516,9 @@ impl App {
                     }
                     if ui.button("검사").on_hover_text("풀지 않고 끝까지 읽어 손상 여부를 확인합니다(CRC·암호 인증값)").clicked() {
                         action = Some(Action::Test);
+                    }
+                    if b.images > 0 && ui.button(format!("🖼 그림 보기({})", b.images)).on_hover_text("풀지 않고 이미지 뷰어로 넘겨 봅니다").clicked() {
+                        action = Some(Action::ViewImages);
                     }
                     ui.separator();
                     ui.label(format!("{} · {}개 항목", b.kind.label(), b.entries.len()));
@@ -624,6 +638,11 @@ impl App {
             }
         }
     }
+}
+
+/// 압축 속 이름이 그림 파일인가(확장자로 본다).
+fn is_image_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| suite_core::catalog::IMAGE_EXTS.iter().any(|x| x.eq_ignore_ascii_case(ext)))
 }
 
 fn home_ui(ui: &mut egui::Ui, action: &mut Option<Action>) {

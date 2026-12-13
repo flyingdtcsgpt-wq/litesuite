@@ -5,6 +5,7 @@
 
 use crate::grab::{self, IRect, Shot};
 use crate::render::{self, Pos, Rgba, Shape};
+use crate::save::{self, Format};
 use crate::stitch::{Step, Stitcher};
 use crate::tiles::Tiles;
 use egui::{pos2, vec2, Align2, Color32, FontId, Key, Pos2, Rect, RichText, Sense, Stroke};
@@ -95,12 +96,6 @@ impl Tool {
 }
 
 const COLORS: [Rgba; 8] = [[230, 40, 40, 255], [250, 140, 20, 255], [250, 220, 0, 255], [40, 180, 70, 255], [30, 120, 240, 255], [150, 60, 220, 255], [20, 20, 20, 255], [255, 255, 255, 255]];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum Format {
-    Png,
-    Jpg,
-}
 
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
@@ -513,46 +508,34 @@ impl App {
         Ok(())
     }
 
-    fn write_image(img: &RgbaImage, path: &std::path::Path) -> anyhow::Result<()> {
-        if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        let tmp = fsutil::tmp_sibling(path);
-        match fsutil::ext_lower(path).as_str() {
-            "jpg" | "jpeg" => {
-                let rgb = image::DynamicImage::ImageRgba8(img.clone()).to_rgb8();
-                let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut f, 92).encode_image(&rgb)?;
-            }
-            "webp" | "bmp" => img.save(&tmp)?,
-            _ => img.save_with_format(&tmp, image::ImageFormat::Png)?,
-        }
-        fsutil::replace_file(&tmp, path)
-    }
-
+    /// 바로 저장(자동 저장 포함): 언제나 무손실 형식으로 쓴다.
     fn quick_save(&mut self) -> anyhow::Result<PathBuf> {
-        let ext = if self.s.format == Format::Jpg { "jpg" } else { "png" };
-        let name = format!("캡처 {}.{ext}", chrono::Local::now().format("%Y-%m-%d %H%M%S"));
-        let path = fsutil::unique_path(&self.s.save_dir().join(name));
         let Some(e) = &mut self.ed else { anyhow::bail!("이미지가 없습니다") };
-        Self::write_image(&e.baked, &path)?;
+        // WebP는 한 변이 16383화소까지다: 아주 긴 스크롤 캡처는 PNG로 쓴다
+        let [w, h] = e.size();
+        let format = if w.max(h) > save::WEBP_MAX_SIDE { Format::Png } else { self.s.format };
+        let name = format!("캡처 {}.{}", chrono::Local::now().format("%Y-%m-%d %H%M%S"), format.ext());
+        let path = fsutil::unique_path(&self.s.save_dir().join(name));
+        save::write(&e.baked, &path)?;
         e.saved = Some(path.clone());
         e.changed = false;
         Ok(path)
     }
 
-    fn save_as(&mut self) -> anyhow::Result<Option<PathBuf>> {
-        let ext = if self.s.format == Format::Jpg { "jpg" } else { "png" };
+    /// 다른 이름으로 저장. 돌려주는 값은 (경로, 화소를 그대로 지킨 형식인지).
+    fn save_as(&mut self) -> anyhow::Result<Option<(PathBuf, bool)>> {
+        let ext = self.s.format.ext();
         let default = format!("캡처 {}.{ext}", chrono::Local::now().format("%Y-%m-%d %H%M%S"));
-        let Some(mut path) = dialog::save_file(&default, &[("PNG", &["png"]), ("JPG", &["jpg", "jpeg"])]) else { return Ok(None) };
+        let filters: [(&str, &[&str]); 3] = [("PNG — 무손실", &["png"]), ("WebP — 무손실, 더 작음", &["webp"]), ("JPG — 손실 압축(화질이 깎입니다)", &["jpg", "jpeg"])];
+        let Some(mut path) = dialog::save_file(&default, &filters) else { return Ok(None) };
         if path.extension().is_none() {
             path.set_extension(ext);
         }
         let Some(e) = &mut self.ed else { return Ok(None) };
-        Self::write_image(&e.baked, &path)?;
+        let lossless = save::write(&e.baked, &path)?;
         e.saved = Some(path.clone());
         e.changed = false;
-        Ok(Some(path))
+        Ok(Some((path, lossless)))
     }
 
     fn run_ocr(&mut self, ctx: &egui::Context) {
@@ -628,13 +611,14 @@ impl App {
             }
         });
         ui.horizontal(|ui| {
-            ui.label("형식");
-            ui.selectable_value(&mut self.s.format, Format::Png, "PNG");
-            ui.selectable_value(&mut self.s.format, Format::Jpg, "JPG");
+            ui.label("형식").on_hover_text("찍은 화면은 화소 하나 바꾸지 않고 저장합니다(무손실). 클립보드 복사도 같습니다.");
+            ui.selectable_value(&mut self.s.format, Format::Png, "PNG 무손실").on_hover_text("어디서나 열립니다");
+            ui.selectable_value(&mut self.s.format, Format::Webp, "WebP 무손실").on_hover_text("화질은 PNG와 똑같고 파일은 절반쯤입니다. 아주 오래된 프로그램은 못 엽니다");
             ui.separator();
             ui.checkbox(&mut self.s.auto_copy, "찍으면 클립보드에 복사");
             ui.checkbox(&mut self.s.auto_save, "찍으면 바로 저장");
         });
+        ui.weak("찍은 화면은 화소 하나 바꾸지 않고 복사·저장합니다(무손실). JPG는 [다른 이름으로…]에서 직접 고를 때만 씁니다.");
     }
 
     // ───────── 선택 덮개 ─────────
@@ -871,7 +855,8 @@ impl App {
 
     fn save_as_with_toast(&mut self, ctx: &egui::Context) {
         match self.save_as() {
-            Ok(Some(p)) => self.notify(ctx, format!("저장했습니다: {}", p.display())),
+            Ok(Some((p, true))) => self.notify(ctx, format!("저장했습니다: {}", p.display())),
+            Ok(Some((p, false))) => self.notify(ctx, format!("저장했습니다(JPG는 화질이 깎이는 손실 형식입니다): {}", p.display())),
             Ok(None) => {}
             Err(e) => self.notify(ctx, format!("저장 실패: {e:#}")),
         }

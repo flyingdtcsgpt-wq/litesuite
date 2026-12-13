@@ -20,30 +20,37 @@ impl suite_ui::eframe::App for Viewer {
         if !dropped.is_empty() {
             self.open(dropped);
         }
+        self.poll_opening();
         self.keys(&ctx);
 
         // 현재 + 이웃 미리 읽기, 나머지는 메모리에서 뺀다
         if let Some(cur) = self.current().cloned() {
             let n = self.list.len();
-            let next = self.list[(self.index + 1) % n].clone();
-            let prev = self.list[(self.index + n - 1) % n].clone();
-            self.loader.want(&[&cur, &next, &prev], &ctx, preview_side, max_side);
+            // 이웃은 미리 읽어 둔다. 단, 압축 파일의 처음↔끝을 넘는 이웃은 미리 읽지 않는다:
+            // 앞에서부터 풀어야 하는 압축(솔리드)이라면 열자마자 끝까지 다 풀게 되기 때문이다.
+            let neighbor = |i: usize, wraps: bool| Some(&self.list[i]).filter(|s| !(wraps && s.pack().is_some())).cloned();
+            let next = neighbor((self.index + 1) % n, self.index + 1 == n);
+            let prev = neighbor((self.index + n - 1) % n, self.index == 0);
+            let wanted: Vec<&Src> = std::iter::once(&cur).chain(&next).chain(&prev).collect();
+            self.loader.want(&wanted, &ctx, preview_side, max_side);
 
             // 다른 사진으로 넘어가면 앞 사진의 텍스처(확대했다면 원본 크기)를 바로 돌려준다
-            if self.texture.as_ref().is_some_and(|t| t.path != cur) {
+            if self.texture.as_ref().is_some_and(|t| t.src != cur) {
                 self.texture = None;
             }
             if self.texture.is_none() {
                 if let Some(d) = self.loader.get(&cur) {
                     let tex = ctx.load_texture("image", d.image.clone(), egui::TextureOptions::LINEAR);
-                    self.texture = Some(Shown { path: cur.clone(), tex, full: d.is_full() });
-                    let title = format!(
-                        "{} ({}/{}) — LiteSuite 이미지 뷰어",
-                        cur.file_name().unwrap_or_default().to_string_lossy(),
-                        self.index + 1,
-                        n
-                    );
+                    self.texture = Some(Shown { src: cur.clone(), tex, full: d.is_full() });
+                    let inside = cur.pack().map(|p| format!(" — {}", p.file_name())).unwrap_or_default();
+                    let title = format!("{} ({}/{}){inside} — LiteSuite 이미지 뷰어", cur.name(), self.index + 1, n);
                     suite_ui::set_title(&ctx, &title);
+                }
+            }
+            // 내용만 잠긴 압축 파일: 그림을 읽으려 할 때 암호를 묻는다(그만둔 압축 파일은 다시 묻지 않는다)
+            if let (State::NeedPassword { wrong }, Some(pack)) = (self.loader.state(&cur), cur.pack()) {
+                if self.prompt.is_none() && !self.declined.contains(&pack.id) {
+                    self.prompt = Some(Prompt { target: PromptFor::Pack(pack.clone()), text: String::new(), wrong, focus: true });
                 }
             }
         }
@@ -59,6 +66,7 @@ impl suite_ui::eframe::App for Viewer {
         let bg = if self.settings.dark_background { egui::Color32::from_gray(24) } else { ui.visuals().panel_fill };
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(bg)).show(ui, |ui| self.canvas(ui));
 
+        self.prompt_ui(&ctx);
         suite_ui::drop_overlay(&ctx, "놓으면 열기");
         self.toast.ui(&ctx);
     }
@@ -73,8 +81,10 @@ impl Viewer {
         let ctx = ui.ctx().clone();
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("열기").on_hover_text("이미지 열기 (O)").clicked() {
-                    let files = dialog::pick_files(&[("이미지", IMAGE_EXTS)]);
+                if ui.button("열기").on_hover_text("그림이나 압축 파일 열기").clicked() {
+                    let packs = suite_core::catalog::PACK_EXTS;
+                    let all: Vec<&str> = IMAGE_EXTS.iter().chain(packs).copied().collect();
+                    let files = dialog::pick_files(&[("그림·압축 파일", &all), ("그림", IMAGE_EXTS), ("압축 파일", packs)]);
                     self.open(files);
                 }
                 ui.separator();
@@ -90,30 +100,50 @@ impl Viewer {
                     if !self.crop_mode { self.crop = None; }
                 }
                 let edited = self.quarter_turns != 0 || self.crop.is_some();
+                let in_pack = self.current().and_then(|c| c.pack()).cloned();
                 ui.add_enabled_ui(edited, |ui| {
                     ui.menu_button("💾 저장", |ui| {
                         if ui.button("다른 이름으로 저장… (Ctrl+S)").clicked() { self.save_edit(&ctx, false); ui.close(); }
-                        if ui.button("원본 덮어쓰기 (Ctrl+Shift+S)").clicked() { self.save_edit(&ctx, true); ui.close(); }
+                        // 압축 파일 속 그림은 제자리에 덮어쓸 수 없다
+                        if ui.add_enabled(in_pack.is_none(), egui::Button::new("원본 덮어쓰기 (Ctrl+Shift+S)")).clicked() { self.save_edit(&ctx, true); ui.close(); }
                     });
                 });
                 ui.separator();
-                let files: Vec<PathBuf> = self.current().cloned().into_iter().collect();
-                ui.menu_button("📤 보내기", |ui| {
-                    if let Some(msg) = suite_ui::send_to_menu(ui, "view", &files, &["imgopt", "capture", "pdf:img2pdf", "zip:compress-gui"]) {
-                        self.toast.show(&ctx, msg);
-                    }
-                    ui.separator();
-                    if ui.button(format!("폴더의 이미지 전체({}장)를 PDF로", self.list.len())).clicked() {
-                        let r = suite_core::handoff::send_files_with("pdf", "img2pdf", "view", &self.list);
-                        self.toast.show(&ctx, r.map(|_| "보냈습니다".to_string()).unwrap_or_else(|e| format!("{e:#}")));
-                        ui.close();
-                    }
-                    if ui.button(format!("폴더의 이미지 전체({}장)를 최적화로", self.list.len())).clicked() {
-                        let r = suite_core::handoff::send_files("imgopt", "view", &self.list);
-                        self.toast.show(&ctx, r.map(|_| "보냈습니다".to_string()).unwrap_or_else(|e| format!("{e:#}")));
-                        ui.close();
-                    }
-                });
+                if let Some(pack) = &in_pack {
+                    ui.menu_button("📦 압축 파일", |ui| {
+                        if ui.button("이 그림 꺼내기… (E)").clicked() { self.extract_current(&ctx); ui.close(); }
+                        if ui.button("이전 압축 파일 ( [ )").clicked() { self.go_pack(-1); ui.close(); }
+                        if ui.button("다음 압축 파일 ( ] )").clicked() { self.go_pack(1); ui.close(); }
+                        ui.separator();
+                        if ui.button("압축 도구로 열기(전부 풀기 등)").clicked() {
+                            let r = suite_core::handoff::send_files("zip", "view", std::slice::from_ref(&pack.path));
+                            self.toast.show(&ctx, r.map(|_| "압축 도구로 열었습니다".to_string()).unwrap_or_else(|e| format!("{e:#}")));
+                            ui.close();
+                        }
+                        ui.separator();
+                        ui.weak("다른 도구로 보내려면 먼저 꺼내 주세요");
+                    });
+                } else {
+                    let files: Vec<PathBuf> = self.current().and_then(|c| c.file().cloned()).into_iter().collect();
+                    // 목록에 압축 속 그림이 섞여 있으면(여러 개를 함께 연 경우) 파일인 것만 보낸다
+                    let all: Vec<PathBuf> = self.list.iter().filter_map(|s| s.file().cloned()).collect();
+                    ui.menu_button("📤 보내기", |ui| {
+                        if let Some(msg) = suite_ui::send_to_menu(ui, "view", &files, &["imgopt", "capture", "pdf:img2pdf", "zip:compress-gui"]) {
+                            self.toast.show(&ctx, msg);
+                        }
+                        ui.separator();
+                        if ui.button(format!("폴더의 이미지 전체({}장)를 PDF로", all.len())).clicked() {
+                            let r = suite_core::handoff::send_files_with("pdf", "img2pdf", "view", &all);
+                            self.toast.show(&ctx, r.map(|_| "보냈습니다".to_string()).unwrap_or_else(|e| format!("{e:#}")));
+                            ui.close();
+                        }
+                        if ui.button(format!("폴더의 이미지 전체({}장)를 최적화로", all.len())).clicked() {
+                            let r = suite_core::handoff::send_files("imgopt", "view", &all);
+                            self.toast.show(&ctx, r.map(|_| "보냈습니다".to_string()).unwrap_or_else(|e| format!("{e:#}")));
+                            ui.close();
+                        }
+                    });
+                }
                 if ui.selectable_label(self.settings.show_info, "ℹ 정보").on_hover_text("I").clicked() {
                     self.settings.show_info = !self.settings.show_info;
                 }
@@ -121,7 +151,7 @@ impl Viewer {
                     ui.checkbox(&mut self.settings.wheel_navigates, "휠로 이전/다음 (Ctrl+휠 = 확대)");
                     ui.checkbox(&mut self.settings.dark_background, "어두운 배경");
                     if ui.button("현재 파일 위치 열기").clicked() {
-                        if let Some(c) = self.current() { suite_ui::reveal(c); }
+                        if let Some(c) = self.current() { suite_ui::reveal(c.real_file()); }
                         ui.close();
                     }
                 });
@@ -133,10 +163,13 @@ impl Viewer {
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let Some(cur) = self.current() else {
-                    ui.weak("이미지를 끌어다 놓거나 [열기]를 누르세요");
+                    ui.weak("그림이나 압축 파일을 끌어다 놓거나 [열기]를 누르세요");
                     return;
                 };
-                ui.label(cur.file_name().unwrap_or_default().to_string_lossy());
+                if cur.pack().is_some() {
+                    ui.weak(format!("📦 {} ›", cur.place()));
+                }
+                ui.label(cur.name());
                 ui.weak(format!("{}/{}", self.index + 1, self.list.len()));
                 if let Some(d) = self.loader.get(cur) {
                     ui.separator();
@@ -161,10 +194,10 @@ impl Viewer {
             let Some(cur) = self.current().cloned() else { return };
             egui::Grid::new("info_grid").num_columns(2).striped(true).show(ui, |ui| {
                 ui.weak("파일");
-                ui.add(egui::Label::new(cur.file_name().unwrap_or_default().to_string_lossy()).wrap());
+                ui.add(egui::Label::new(cur.name()).wrap());
                 ui.end_row();
-                ui.weak("폴더");
-                ui.add(egui::Label::new(cur.parent().map(|p| p.display().to_string()).unwrap_or_default()).wrap());
+                ui.weak(if cur.pack().is_some() { "압축 파일" } else { "폴더" });
+                ui.add(egui::Label::new(cur.place()).wrap());
                 ui.end_row();
                 if let Some(d) = self.loader.get(&cur) {
                     ui.weak("해상도");
@@ -196,8 +229,12 @@ impl Viewer {
         let resp = ui.allocate_rect(rect, egui::Sense::click_and_drag());
         let painter = ui.painter_at(rect);
 
+        if let Some(op) = &self.opening {
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER, format!("{} 여는 중…", op.name), egui::FontId::proportional(16.0), egui::Color32::GRAY);
+            return;
+        }
         let Some(cur) = self.current().cloned() else {
-            painter.text(rect.center(), egui::Align2::CENTER_CENTER, "이미지를 끌어다 놓으세요", egui::FontId::proportional(20.0), egui::Color32::GRAY);
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER, "그림이나 압축 파일을 끌어다 놓으세요", egui::FontId::proportional(20.0), egui::Color32::GRAY);
             return;
         };
         let decoded = match self.loader.state(&cur) {
@@ -207,8 +244,28 @@ impl Viewer {
                 self.wheel_nav(ui, &resp);
                 return;
             }
+            State::NeedPassword { wrong } => {
+                painter.text(rect.center(), egui::Align2::CENTER_CENTER, "암호로 잠긴 압축 파일입니다\n여기를 누르면 암호를 입력합니다", egui::FontId::proportional(16.0), egui::Color32::GRAY);
+                if resp.clicked() {
+                    if let Some(pack) = cur.pack() {
+                        self.declined.remove(&pack.id);
+                        self.prompt = Some(Prompt { target: PromptFor::Pack(pack.clone()), text: String::new(), wrong, focus: true });
+                    }
+                }
+                self.wheel_nav(ui, &resp);
+                return;
+            }
             State::Loading | State::None => {
-                painter.text(rect.center(), egui::Align2::CENTER_CENTER, "읽는 중…", egui::FontId::proportional(16.0), egui::Color32::GRAY);
+                // 앞에서부터 풀어야 하는 압축(솔리드 7z·RAR, tar.gz)에서 멀리 건너뛰면 그 앞을 다 풀어야 한다
+                let far = cur.pack().and_then(|p| p.reader.progress());
+                let text = match far {
+                    Some(f) => format!("압축을 앞에서부터 푸는 중… {:.0}%", f * 100.0),
+                    None => "읽는 중…".to_string(),
+                };
+                painter.text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(16.0), egui::Color32::GRAY);
+                if cur.pack().is_some() {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
+                }
                 return;
             }
         };
@@ -253,7 +310,7 @@ impl Viewer {
             self.loader.request_full(&cur);
             if let Some(img) = self.loader.take_full(&cur) {
                 let tex = ui.ctx().load_texture("image-full", img, egui::TextureOptions::LINEAR);
-                self.texture = Some(Shown { path: cur.clone(), tex, full: true });
+                self.texture = Some(Shown { src: cur.clone(), tex, full: true });
             }
         }
         let Some(tex_id) = self.texture.as_ref().map(|t| t.tex.id()) else { return };
@@ -277,6 +334,62 @@ impl Viewer {
 
         if self.crop_mode {
             self.crop_ui(ui, &resp, &painter, dest, &decoded);
+        }
+    }
+
+    /// 압축 파일 암호를 묻는 창.
+    fn prompt_ui(&mut self, ctx: &egui::Context) {
+        let Some(p) = &mut self.prompt else { return };
+        let name = match &p.target {
+            PromptFor::Open { path, .. } => path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            PromptFor::Pack(pack) => pack.file_name(),
+        };
+        let (mut submit, mut cancel) = (false, false);
+        egui::Window::new("압축 파일 암호").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.label(&name);
+            if p.wrong {
+                ui.colored_label(egui::Color32::LIGHT_RED, "암호가 올바르지 않습니다. 다시 입력하세요.");
+            } else {
+                ui.weak("암호로 잠겨 있습니다.");
+            }
+            let edit = ui.add(egui::TextEdit::singleline(&mut p.text).password(true).desired_width(260.0).hint_text("암호"));
+            if std::mem::take(&mut p.focus) {
+                edit.request_focus();
+            }
+            if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                submit = true;
+            }
+            ui.horizontal(|ui| {
+                submit |= ui.add_enabled(!p.text.is_empty(), egui::Button::new("확인")).clicked();
+                cancel |= ui.button("취소").clicked();
+            });
+        });
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            cancel = true;
+        }
+        if !(submit && !p.text.is_empty()) && !cancel {
+            return;
+        }
+        let Some(p) = self.prompt.take() else { return };
+        match p.target {
+            PromptFor::Open { opened, path } => {
+                if cancel {
+                    // 잠긴 것은 빼고 나머지만 연다
+                    self.apply_opened(opened, None);
+                } else {
+                    self.passwords.insert(path, p.text);
+                    self.open_in_background(opened.inputs, None);
+                }
+            }
+            PromptFor::Pack(pack) => {
+                if cancel {
+                    self.declined.insert(pack.id);
+                } else {
+                    self.passwords.insert(pack.path.clone(), p.text.clone());
+                    pack.reader.set_password(Some(p.text));
+                    self.loader.retry_pack(pack.id);
+                }
+            }
         }
     }
 

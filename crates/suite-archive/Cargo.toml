@@ -1,0 +1,26 @@
+[package]
+name = "suite-archive"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 공용 압축 엔진: 목록·풀기·검사·압축과, 항목을 골라 여러 번 읽는 창구(이미지 뷰어용)"
+
+[features]
+default = ["rar"]
+# RAR 풀기(unrar, C++). 윈도우용으로 교차 빌드하는 실행 파일은 compat/unrar_link.rs를 build.rs에서 불러야 한다
+rar = ["dep:unrar"]
+
+[dependencies]
+suite-core.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+walkdir.workspace = true
+rayon.workspace = true
+zip.workspace = true
+sevenz-rust2.workspace = true
+flate2.workspace = true
+tar.workspace = true
+bzip2 = "0.6"
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
+ruzstd = "0.9"
+encoding_rs = "0.8"
+unrar = { version = "0.5", optional = true }

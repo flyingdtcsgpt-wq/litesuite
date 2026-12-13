@@ -6,27 +6,17 @@ description = "LiteSuite 압축 도구"
 
 [features]
 default = ["rar"]
-rar = ["dep:unrar"]
+rar = ["suite-archive/rar"]
 
 [dependencies]
 suite-core.workspace = true
 suite-ui.workspace = true
+suite-archive.workspace = true
 anyhow.workspace = true
-chrono.workspace = true
-walkdir.workspace = true
-rayon.workspace = true
 image.workspace = true
-zip.workspace = true
-sevenz-rust2.workspace = true
-flate2.workspace = true
-tar.workspace = true
-bzip2 = "0.6"
-lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
-ruzstd = "0.9"
-encoding_rs = "0.8"
 serde.workspace = true
+encoding_rs = "0.8"
 egui_extras = { version = "0.38", default-features = false }
-unrar = { version = "0.5", optional = true }
 
 [build-dependencies]
 cc = "1"

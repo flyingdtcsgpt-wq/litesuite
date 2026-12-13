@@ -15,7 +15,8 @@ pub struct Tiles {
 impl Tiles {
     pub fn new(ctx: &egui::Context, name: &str, img: &RgbaImage, nearest: bool) -> Tiles {
         let (w, h) = img.dimensions();
-        let opts = if nearest { TextureOptions::NEAREST } else { TextureOptions::LINEAR };
+        // 편집 화면: 줄여 볼 때는 부드럽게, 100% 이상에서는 화소를 있는 그대로(번지지 않게) 보여 준다
+        let opts = if nearest { TextureOptions::NEAREST } else { TextureOptions { magnification: egui::TextureFilter::Nearest, ..TextureOptions::LINEAR } };
         let mut tiles = vec![];
         let mut y = 0;
         while y < h {

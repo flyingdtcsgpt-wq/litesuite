@@ -3,10 +3,10 @@
 //!
 //! 사용법은 [`USAGE`] 하나로 관리한다(`lite-zip --help`로 같은 글이 나온다).
 
-mod archive;
 mod gui;
 
 use archive::{CompressOptions, Kind, Progress};
+use suite_archive as archive;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use suite_core::handoff::{self, LaunchArgs};

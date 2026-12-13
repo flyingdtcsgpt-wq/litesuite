@@ -1,4 +1,4 @@
-//! 압축 형식별 목록·풀기·압축 구현.
+//! 압축 형식별 목록·풀기·압축 구현. 압축 도구(lite-zip)와 이미지 뷰어(lite-view)가 함께 쓴다.
 //!
 //! - ZIP: 읽기/쓰기, AES-256 암호(쓰기)·ZipCrypto/AES(읽기), CP949(한글 Windows) 파일명 자동 해독.
 //!   여러 코어로 나눠 압축한다. 읽기는 Deflate64·LZMA·XZ·PPMd와 옛 방식(Implode 등)도 된다.
@@ -13,6 +13,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use suite_core::fsutil;
+
+mod reader;
+pub use reader::{is_cancelled, Cancelled, Reader, MAX_ENTRY};
 
 /// `Tar*`는 "그 방식으로 압축한 흐름"이다. 안에 든 것이 tar면 여러 파일, 아니면 파일 하나로 다룬다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,44 +62,61 @@ const TAR_SUFFIXES: &[(&str, Kind)] = &[
     (".tar.zst", Kind::TarZst), (".tzst", Kind::TarZst),
 ];
 
-/// 확장자 우선, 실패하면 파일 시그니처로 판별.
+/// 내용 앞머리의 표식(시그니처)을 먼저 보고, 알 수 없으면 확장자로 판별한다.
+///
+/// 확장자와 실제 형식이 다른 파일이 흔해서(.cbr인데 ZIP, .zip인데 RAR) 내용을 우선한다.
+/// 표식이 없는 경우(자동 풀림 EXE 뒤에 붙은 ZIP 등)는 확장자를 믿는다.
 pub fn detect(path: &Path) -> Option<Kind> {
+    by_signature(path).or_else(|| by_extension(path))
+}
+
+fn by_extension(path: &Path) -> Option<Kind> {
     let name = path.file_name()?.to_string_lossy().to_lowercase();
-    let by_ext = TAR_SUFFIXES.iter().find(|(suf, _)| name.ends_with(suf)).map(|(_, k)| *k).or_else(|| match fsutil::ext_lower(path).as_str() {
-        "zip" => Some(Kind::Zip),
-        "7z" => Some(Kind::SevenZ),
-        "tar" => Some(Kind::Tar),
-        "rar" => Some(Kind::Rar),
+    TAR_SUFFIXES.iter().find(|(suf, _)| name.ends_with(suf)).map(|(_, k)| *k).or_else(|| match fsutil::ext_lower(path).as_str() {
+        "zip" | "cbz" => Some(Kind::Zip),
+        "7z" | "cb7" => Some(Kind::SevenZ),
+        "tar" | "cbt" => Some(Kind::Tar),
+        "rar" | "cbr" => Some(Kind::Rar),
         "gz" => Some(Kind::TarGz),
         "bz2" => Some(Kind::TarBz2),
         "xz" => Some(Kind::TarXz),
         "zst" => Some(Kind::TarZst),
         _ => None,
-    });
-    by_ext.or_else(|| {
-        let mut head = [0u8; 512];
-        let n = File::open(path).and_then(|mut f| f.read(&mut head)).ok()?;
-        let h = &head[..n];
-        if h.starts_with(b"PK\x03\x04") || h.starts_with(b"PK\x05\x06") {
-            Some(Kind::Zip)
-        } else if h.starts_with(b"7z\xBC\xAF\x27\x1C") {
-            Some(Kind::SevenZ)
-        } else if h.starts_with(b"Rar!") {
-            Some(Kind::Rar)
-        } else if h.starts_with(&[0x1f, 0x8b]) {
-            Some(Kind::TarGz)
-        } else if h.starts_with(b"BZh") {
-            Some(Kind::TarBz2)
-        } else if h.starts_with(b"\xFD7zXZ\x00") {
-            Some(Kind::TarXz)
-        } else if h.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) {
-            Some(Kind::TarZst)
-        } else if n == 512 && tar_header_ok(&head) {
-            Some(Kind::Tar)
-        } else {
-            None
-        }
     })
+}
+
+fn by_signature(path: &Path) -> Option<Kind> {
+    let mut head = [0u8; 512];
+    let mut file = File::open(path).ok()?;
+    let mut n = 0;
+    while n < head.len() {
+        match file.read(&mut head[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+    let h = &head[..n];
+    if h.starts_with(b"PK\x03\x04") || h.starts_with(b"PK\x05\x06") {
+        Some(Kind::Zip)
+    } else if h.starts_with(b"7z\xBC\xAF\x27\x1C") {
+        Some(Kind::SevenZ)
+    } else if h.starts_with(b"Rar!") {
+        Some(Kind::Rar)
+    } else if h.starts_with(&[0x1f, 0x8b]) {
+        Some(Kind::TarGz)
+    } else if h.starts_with(b"BZh") {
+        Some(Kind::TarBz2)
+    } else if h.starts_with(b"\xFD7zXZ\x00") {
+        Some(Kind::TarXz)
+    } else if h.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) {
+        Some(Kind::TarZst)
+    } else if n == 512 && tar_header_ok(&head) {
+        Some(Kind::Tar)
+    } else {
+        None
+    }
 }
 
 /// 암호가 필요하거나 틀렸을 때 GUI가 다시 묻도록 구분되는 오류.
@@ -1844,7 +1864,7 @@ mod rar {
     use super::*;
     use unrar::error::Code;
 
-    fn map(e: unrar::error::UnrarError) -> anyhow::Error {
+    pub(super) fn map(e: unrar::error::UnrarError) -> anyhow::Error {
         match e.code {
             Code::MissingPassword => PasswordError::Required.into(),
             Code::BadPassword => PasswordError::Wrong.into(),
@@ -1852,7 +1872,7 @@ mod rar {
         }
     }
 
-    fn open<'a>(path: &'a Path, pw: &'a Option<Vec<u8>>) -> unrar::Archive<'a> {
+    pub(super) fn open<'a>(path: &'a Path, pw: &'a Option<Vec<u8>>) -> unrar::Archive<'a> {
         match pw {
             Some(p) => unrar::Archive::with_password(path, p),
             None => unrar::Archive::new(path),

@@ -60,7 +60,13 @@ pub struct ModuleDef {
 }
 
 pub const ARCHIVE_EXTS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst"];
+/// 만화책 묶음(이름만 다른 ZIP·RAR·7Z·TAR). 더블클릭하면 이미지 뷰어가 연다.
+pub const COMIC_EXTS: &[&str] = &["cbz", "cbr", "cb7", "cbt"];
+/// 압축 도구가 다루는 것 전부: [`ARCHIVE_EXTS`] + [`COMIC_EXTS`].
+pub const PACK_EXTS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "cbz", "cbr", "cb7", "cbt"];
 pub const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico"];
+/// 이미지 뷰어가 더블클릭으로 여는 것: [`IMAGE_EXTS`] + [`COMIC_EXTS`].
+pub const VIEW_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "ico", "cbz", "cbr", "cb7", "cbt"];
 pub const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "avi", "mov", "wmv", "webm", "flv", "m4v", "ts", "mts", "m2ts", "mpg", "mpeg", "3gp", "ogv"];
 pub const AUDIO_EXTS: &[&str] = &["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "ac3", "mka", "aiff"];
 pub const MEDIA_EXTS: &[&str] = &[
@@ -81,15 +87,16 @@ pub const MODULES: &[ModuleDef] = &[
         sync: SyncPolicy::Presets, open_exts: ARCHIVE_EXTS,
         verbs: &[
             ShellVerb { key: "LiteSuite.ZipCompress", label: "LiteSuite: ZIP으로 압축", args: "--collect compress", exts: &[] },
-            ShellVerb { key: "LiteSuite.ZipExtractHere", label: "LiteSuite: 여기에 풀기", args: "--collect extract-here", exts: ARCHIVE_EXTS },
-            ShellVerb { key: "LiteSuite.ZipExtractAuto", label: "LiteSuite: 알아서 풀기(폴더 생성)", args: "--collect extract-auto", exts: ARCHIVE_EXTS },
+            ShellVerb { key: "LiteSuite.ZipExtractHere", label: "LiteSuite: 여기에 풀기", args: "--collect extract-here", exts: PACK_EXTS },
+            ShellVerb { key: "LiteSuite.ZipExtractAuto", label: "LiteSuite: 알아서 풀기(폴더 생성)", args: "--collect extract-auto", exts: PACK_EXTS },
         ],
     },
     ModuleDef {
         id: "view", exe: "lite-view", name: "이미지 뷰어", area: Area::ViewArchive, phase: 1, implemented: true,
         replaces: "반디뷰",
-        summary: "빠른 열람, EXIF, 회전·자르기, 최적화/PDF/바구니로 보내기",
-        sync: SyncPolicy::SettingsOnly, open_exts: IMAGE_EXTS, verbs: &[],
+        summary: "빠른 열람, 압축 파일·만화책 묶음(ZIP·7Z·RAR·CBZ…) 속 그림을 풀지 않고 보기, EXIF, 회전·자르기, 최적화/PDF/바구니로 보내기",
+        sync: SyncPolicy::SettingsOnly, open_exts: VIEW_EXTS,
+        verbs: &[ShellVerb { key: "LiteSuite.ViewArchive", label: "LiteSuite: 압축 속 그림 보기", args: "", exts: PACK_EXTS }],
     },
     ModuleDef {
         id: "pdf", exe: "lite-pdf", name: "PDF 뷰어·툴킷", area: Area::ViewArchive, phase: 1, implemented: true,
@@ -167,5 +174,30 @@ impl ModuleDef {
     /// 플랫폼 확장자가 붙은 실행 파일 이름.
     pub fn exe_file(&self) -> String {
         format!("{}{}", self.exe, std::env::consts::EXE_SUFFIX)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn combined_extension_lists_stay_in_step() {
+        let join = |a: &[&'static str], b: &[&'static str]| a.iter().chain(b).copied().collect::<Vec<_>>();
+        assert_eq!(PACK_EXTS, join(ARCHIVE_EXTS, COMIC_EXTS));
+        assert_eq!(VIEW_EXTS, join(IMAGE_EXTS, COMIC_EXTS));
+        assert_eq!(MEDIA_EXTS, join(VIDEO_EXTS, AUDIO_EXTS));
+    }
+
+    #[test]
+    fn ids_and_menu_keys_are_unique() {
+        let mut ids: Vec<&str> = MODULES.iter().map(|m| m.id).collect();
+        let mut keys: Vec<&str> = MODULES.iter().flat_map(|m| m.verbs.iter().map(|v| v.key)).collect();
+        let (n_ids, n_keys) = (ids.len(), keys.len());
+        ids.sort();
+        ids.dedup();
+        keys.sort();
+        keys.dedup();
+        assert_eq!((ids.len(), keys.len()), (n_ids, n_keys));
     }
 }

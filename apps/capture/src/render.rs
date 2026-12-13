@@ -270,14 +270,22 @@ fn to_pixmap(img: &RgbaImage) -> Pixmap {
     Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(img.width(), img.height()).expect("크기")).expect("픽스맵")
 }
 
-fn from_pixmap(pm: Pixmap) -> RgbaImage {
+/// `before`: 그리기 전의 픽스맵(반투명한 곳이 있는 그림일 때만). 그리기가 건드리지 않은 화소는
+/// 곱했다 나누며 생기는 반올림 오차 없이 `base`의 값을 그대로 돌려준다.
+fn from_pixmap(pm: Pixmap, base: &RgbaImage, before: Option<&[u8]>) -> RgbaImage {
     let (w, h) = (pm.width(), pm.height());
     let mut data = pm.take();
-    for px in data.chunks_exact_mut(4) {
-        let a = px[3] as u32;
-        if a > 0 && a < 255 {
-            for c in &mut px[..3] {
-                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+    if let Some(before) = before {
+        for ((px, was), orig) in data.chunks_exact_mut(4).zip(before.chunks_exact(4)).zip(base.as_raw().chunks_exact(4)) {
+            if px == was {
+                px.copy_from_slice(orig);
+                continue;
+            }
+            let a = px[3] as u32;
+            if a > 0 && a < 255 {
+                for c in &mut px[..3] {
+                    *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+                }
             }
         }
     }
@@ -290,10 +298,13 @@ pub fn bake(base: &RgbaImage, shapes: &[Shape]) -> RgbaImage {
         return base.clone();
     }
     let mut pm = to_pixmap(base);
+    // 화면을 찍은 그림은 전부 불투명이라 픽스맵의 값이 곧 원래 값이다(되돌릴 것이 없다)
+    let opaque = base.as_raw().chunks_exact(4).all(|p| p[3] == 255);
+    let before = (!opaque).then(|| pm.data().to_vec());
     for s in shapes {
         draw(&mut pm, s);
     }
-    from_pixmap(pm)
+    from_pixmap(pm, base, before.as_deref())
 }
 
 #[cfg(test)]

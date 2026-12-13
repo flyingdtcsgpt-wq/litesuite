@@ -1,6 +1,7 @@
 //! LiteSuite 화면 캡처.
 //! 영역·창·전체 화면·스크롤 캡처, 표시(펜·형광펜·도형·화살표·글자·번호)·모자이크·자르기,
 //! 클립보드 복사·저장, 화면 글자 읽기(OCR: Windows 내장 엔진, 다른 OS는 Tesseract).
+//! 찍은 화면은 화소 그대로(무손실) 복사·저장한다([`save`]).
 //!
 //! 사용법은 [`USAGE`] 하나로 관리한다(`lite-capture --help`로 같은 글이 나온다).
 
@@ -10,6 +11,7 @@ mod grab;
 mod gui;
 mod ocr;
 mod render;
+mod save;
 mod stitch;
 mod tiles;
 
@@ -38,8 +40,9 @@ fn cli(cmd: &str, rest: Vec<String>) -> Result<()> {
             grab::prepare();
             std::thread::sleep(Duration::from_secs(delay));
             let shot = grab::grab_all()?;
-            shot.image.save(out).with_context(|| format!("{} 저장 실패", out.display()))?;
-            println!("{} ({}×{}, 창 {}개)", out.display(), shot.image.width(), shot.image.height(), shot.windows.len());
+            let lossless = save::write(&shot.image, out)?;
+            let kind = if lossless { "무손실" } else { "JPG — 손실 압축" };
+            println!("{} ({}×{}, 창 {}개, {kind})", out.display(), shot.image.width(), shot.image.height(), shot.windows.len());
         }
         "ocr" => {
             let p = paths.first().context("이미지 파일을 주세요")?;
@@ -69,7 +72,7 @@ lite-capture — LiteSuite 화면 캡처
   lite-capture 그림파일                    그림을 열어 표시·모자이크 넣기
 
 창 없이(명령줄):
-  lite-capture grab 화면.png [--delay 초]   전체 화면을 파일로
+  lite-capture grab 화면.png [--delay 초]   전체 화면을 파일로(.png .webp .bmp는 무손실, .jpg만 손실)
   lite-capture ocr 그림 [--lang ko]        그림의 글자를 읽어 출력
   lite-capture langs                      글자 인식 언어 목록
 ";

@@ -4,11 +4,20 @@ version.workspace = true
 edition.workspace = true
 description = "LiteSuite 이미지 뷰어"
 
+[features]
+default = ["rar"]
+# 압축 파일 속 그림 보기에서 RAR(.rar·.cbr)도 읽는다
+rar = ["suite-archive/rar"]
+
 [dependencies]
 suite-core.workspace = true
 suite-ui.workspace = true
 suite-image.workspace = true
+suite-archive.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true
+
+[build-dependencies]
+cc = "1"
