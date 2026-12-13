@@ -135,10 +135,14 @@ pub const MODULES: &[ModuleDef] = &[
         sync: SyncPolicy::SettingsOnly, open_exts: &[], verbs: &[],
     },
     ModuleDef {
-        id: "dedup", exe: "lite-dedup", name: "중복 파일·일괄 정리기", area: Area::Convert, phase: 3, implemented: false,
+        id: "dedup", exe: "lite-dedup", name: "중복 파일·일괄 정리기", area: Area::Convert, phase: 3, implemented: true,
         replaces: "중복 파일 찾기 도구",
-        summary: "중복·유사 이미지, 일괄 이름 변경",
-        sync: SyncPolicy::None, open_exts: &[], verbs: &[],
+        summary: "내용이 같은 파일·비슷한 이미지 찾아 휴지통으로, 일괄 이름 바꾸기(번호·날짜·찍은 날·정규식, 되돌리기)",
+        sync: SyncPolicy::Presets, open_exts: &[],
+        verbs: &[
+            ShellVerb { key: "LiteSuite.Dedup", label: "LiteSuite: 중복 파일 찾기", args: "--collect dups", exts: &[] },
+            ShellVerb { key: "LiteSuite.Rename", label: "LiteSuite: 이름 일괄 바꾸기", args: "--collect rename", exts: &[] },
+        ],
     },
     ModuleDef {
         id: "memo", exe: "lite-memo", name: "초경량 메모장", area: Area::Knowledge, phase: 1, implemented: true,

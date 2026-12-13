@@ -272,6 +272,21 @@ pub fn reveal(path: &std::path::Path) {
     }
 }
 
+/// 파일을 OS 기본 프로그램으로 열기.
+pub fn open_default(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // start의 첫 따옴표 인자는 창 제목
+        let _ = std::process::Command::new("cmd").args(["/C", "start", ""]).arg(path).creation_flags(0x0800_0000).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        let _ = std::process::Command::new(opener).arg(path).spawn();
+    }
+}
+
 /// 진행률 막대 + 현재 항목 + 취소 버튼. 취소를 누르면 true.
 pub fn progress_ui(ui: &mut egui::Ui, fraction: f32, current: &str) -> bool {
     ui.add(egui::ProgressBar::new(fraction).show_percentage().animate(true));
