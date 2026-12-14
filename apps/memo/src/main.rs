@@ -7,10 +7,13 @@
 //! 메모는 언제나 보통 마크다운 텍스트다. 그림·스케치는 메모 옆 `첨부/` 폴더에 파일로 두고 메모에는
 //! 링크 한 줄만 적으며, 편집기가 그 줄 아래에 그림을 바로 보여 준다(`suite-note`).
 //!
+//! 녹음도 `첨부/` 폴더에 WAV 파일로 두고, 녹음하면서 적은 줄의 시각 표시(`[3:12]`)를 누르면 그 대목부터 들려준다.
+//!
 //! 단축키: Ctrl+N 새 메모, Ctrl+S 저장, Ctrl+E 미리보기, Ctrl+F 찾기, Ctrl+L 할 일(체크 상자),
-//! Ctrl+휠·Ctrl+=/- 글자 크기.
+//! Ctrl+T 녹음 시각 표시, Ctrl+휠·Ctrl+=/- 글자 크기.
 
 mod panels;
+mod record;
 mod tools;
 
 use std::path::{Path, PathBuf};
@@ -34,25 +37,30 @@ struct MemoSettings {
     monospace: bool,
     /// 계산기 패널을 열어 둔다
     calculator: bool,
+    /// 녹음할 장치(없으면 기본 마이크)
+    mic: Option<String>,
+    /// 녹음하는 동안 새 줄마다 그때의 시각을 적는다
+    auto_stamp: bool,
     last_file: Option<PathBuf>,
 }
 
 impl Default for MemoSettings {
     fn default() -> Self {
-        MemoSettings { font_size: 15.0, preview: false, autosave: true, wrap: true, monospace: false, calculator: false, last_file: None }
+        MemoSettings { font_size: 15.0, preview: false, autosave: true, wrap: true, monospace: false, calculator: false, mic: None, auto_stamp: true, last_file: None }
     }
 }
 
 const USAGE: &str = "\
-lite-memo — LiteSuite 메모장(텍스트·마크다운, 그림·스케치·계산)
+lite-memo — LiteSuite 메모장(텍스트·마크다운, 그림·스케치·계산·녹음)
 
   lite-memo [파일.md|파일.txt]            파일을 주지 않으면 마지막에 쓰던 메모(없으면 스크래치패드)
 
   Ctrl+N 새 메모 · Ctrl+S 저장 · Ctrl+E 미리보기 · Ctrl+F 찾기 · Ctrl+L 할 일(체크 상자)
-  Ctrl+휠, Ctrl+= / Ctrl+-  글자 크기
+  Ctrl+T 녹음 시각 표시 · Ctrl+휠, Ctrl+= / Ctrl+-  글자 크기
   그림: 붙여 넣기(Ctrl+V)·끌어다 놓기 → 메모 옆 `첨부` 폴더에 저장되고 메모 안에 바로 보입니다
         브라우저에서 끌어 오거나 복사한 그림은 아래에 출처(주소)도 같이 적습니다
   계산: 줄 끝에 = 를 치면 답이 보이고 Tab으로 적습니다 (예: 1200*3 + 4500 =)
+  녹음: 🎙 녹음 → 메모 옆 `첨부` 폴더에 WAV로 저장됩니다. 녹음하며 적은 줄의 [3:12]를 누르면 그 대목부터 들립니다
 ";
 
 fn main() {
@@ -105,6 +113,8 @@ struct Memo {
     calculator: tools::Calculator,
     /// 정리할지 묻는 중인 "쓰지 않는 첨부 파일" 목록
     cleanup: Option<Vec<PathBuf>>,
+    /// 녹음기와 재생기
+    deck: record::Deck,
     /// 뒤에서 내려받은 그림이 돌아오는 길
     fetched: (std::sync::mpsc::Sender<tools::Fetched>, std::sync::mpsc::Receiver<tools::Fetched>),
     /// 창에 끌어 놓은 것을 직접 받는 통로(브라우저의 그림과 출처까지 받으려고). 첫 프레임에 단다
@@ -148,6 +158,7 @@ impl Memo {
             sketch_open: false,
             calculator: tools::Calculator::default(),
             cleanup: None,
+            deck: record::Deck::new(ctx),
             fetched: std::sync::mpsc::channel(),
             #[cfg(windows)]
             drops: None,
@@ -230,6 +241,8 @@ impl Memo {
         self.found = None;
         self.focus_editor = true;
         self.editor.reset(&self.ctx, Self::editor_id());
+        // 듣던 녹음은 앞 메모의 것이다(녹음은 메모를 바꿔도 이어진다)
+        self.deck.stop_playing();
     }
 
     fn new_note(&mut self) {
@@ -287,6 +300,7 @@ impl suite_ui::eframe::App for Memo {
         self.take_dropped(&ctx);
         self.take_fetched();
         self.take_pasted(&ctx);
+        self.watch_audio(&ctx);
         self.shortcuts(&ctx);
 
         // 자동 저장(입력 멈춘 뒤 0.8초)
@@ -332,6 +346,8 @@ impl suite_ui::eframe::App for Memo {
     }
 
     fn on_exit(&mut self) {
+        // 녹음하고 있었으면 파일을 마무리한다
+        self.stop_recording();
         if self.doc.dirty() && !self.doc.changed_on_disk() {
             let _ = self.doc.save();
         }
@@ -360,6 +376,9 @@ impl Memo {
         }
         if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::L))) {
             self.toggle_prefix(Prefix::Check);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::T))) {
+            self.insert_stamp();
         }
         if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::Equals)) || i.consume_shortcut(&cmd(Key::Plus))) {
             self.settings.font_size = (self.settings.font_size + 1.0).min(40.0);

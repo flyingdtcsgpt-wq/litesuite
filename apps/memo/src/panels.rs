@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use suite_core::textdoc as doc;
 use suite_core::{fsutil, SuitePaths};
-use suite_note::editor::{self, Event, NoHost, Options, Prefix};
+use suite_note::editor::{self, Event, Options, Prefix};
 use suite_note::images::Slot;
 use suite_note::{attach, calc, scan};
 use suite_ui::{dialog, egui, markdown};
@@ -189,6 +189,7 @@ impl Memo {
         // 도구 줄은 글상자보다 먼저 그린다: 글상자는 다른 곳을 누른 프레임에 초점을 잃으면서 고른 것을 풀어 버리므로,
         // 그 전에 눌린 단추가 고른 줄들을 볼 수 있어야 한다.
         self.toolbar(ui);
+        self.recording_bar(ui);
         self.find_row(ui);
         ui.separator();
 
@@ -266,6 +267,7 @@ impl Memo {
         }
         ui.separator();
         ui.checkbox(&mut self.settings.monospace, "고정폭 글꼴").on_hover_text("표나 코드를 줄 맞춰 쓸 때 켭니다");
+        self.source_menu(ui);
         if ui.button("쓰지 않는 첨부 파일 정리…").on_hover_text("메모에서 지운 그림의 파일이 첨부 폴더에 남아 있으면 찾아 줍니다").clicked() {
             self.find_orphans();
             ui.close();
@@ -300,6 +302,13 @@ impl Memo {
             }
             if ui.button("📅 날짜").on_hover_text("오늘 날짜와 지금 시각을 적습니다").clicked() {
                 self.insert_date();
+            }
+            if self.deck.recording.is_some() {
+                if ui.button(egui::RichText::new("■ 녹음 끝").strong()).clicked() {
+                    self.stop_recording();
+                }
+            } else if ui.button("🎙 녹음").on_hover_text("마이크로 녹음해 메모에 넣습니다\n녹음하면서 적은 줄에는 그때의 시각이 붙어, 나중에 눌러서 그 대목부터 들을 수 있습니다").clicked() {
+                self.start_recording();
             }
             ui.separator();
             if ui.toggle_value(&mut self.settings.calculator, "🧮 계산기").on_hover_text("옆에 계산기를 엽니다\n메모 안에서는 줄 끝에 = 를 치면 바로 계산됩니다").clicked() && self.settings.calculator {
@@ -358,7 +367,9 @@ impl Memo {
         // 제목을 고치는 동안에는 초점을 빼앗지 않는다
         let focus = self.rename.is_none() && std::mem::take(&mut self.focus_editor);
         let scroll = if self.settings.wrap { egui::ScrollArea::vertical() } else { egui::ScrollArea::both() };
-        let (mut changed, mut events) = (false, vec![]);
+        let (mut changed, mut events, mut cursor) = (false, vec![], None);
+        // 녹음 중에 Enter로 새 줄을 시작하면 줄 앞에 시각을 적는다(편집기가 Enter를 가져가기 전에 봐 둔다)
+        let stamp_line = self.wants_line_stamp(ui);
         scroll.id_salt(("edit_scroll", &self.doc.path)).auto_shrink(false).show(ui, |ui| {
             let opt = Options {
                 id: Self::editor_id(),
@@ -371,18 +382,22 @@ impl Memo {
                 text_color: None,
                 min_rows,
             };
-            let out = self.editor.show(ui, &mut self.doc.text, &opt, &mut NoHost);
+            let out = self.editor.show(ui, &mut self.doc.text, &opt, &mut crate::record::Strip { deck: &mut self.deck });
             changed = out.changed;
             events = out.events;
+            cursor = out.cursor.filter(|c| c.is_empty()).map(|c| c.primary.index.0);
         });
         if changed {
             self.touched();
+            if stamp_line {
+                self.stamp_new_line(cursor);
+            }
         }
+        self.take_audio_requests();
         for event in events {
             match event {
                 Event::OpenImage(file) => self.open_image(&file),
-                // 녹음 재생은 아직 없다
-                Event::Seek { .. } => {}
+                Event::Seek { audio, secs } => self.seek_stamp(audio, secs),
             }
         }
     }

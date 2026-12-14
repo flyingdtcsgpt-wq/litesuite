@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 description = "LiteSuite 노트 편집기 공통: 그림·녹음이 보이는 마크다운 편집기, 계산, 첨부 파일"
 
+[features]
+# 녹음과 재생(소리 장치를 다룬다). 녹음하는 쪽(메모장)만 켠다
+audio = ["dep:cpal"]
+
 [dependencies]
 suite-core.workspace = true
 suite-ui.workspace = true
@@ -13,6 +17,8 @@ chrono.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 # 클립보드의 그림과 HTML(출처)을 읽는다(egui가 이미 쓰는 크레이트)
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+# 마이크 녹음과 재생: Windows는 WASAPI, Linux는 ALSA(빌드할 때 libasound2-dev가 있어야 한다)
+cpal = { version = "0.18", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # 브라우저에서 끌어 온 그림(가상 파일·HTML·주소)을 받는 끌어 놓기 대상, 클립보드의 "HTML Format", 웹 그림 내려받기(urlmon).
@@ -21,3 +27,7 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gd
 # `#[implement]`가 만들어 내는 코드가 이 이름으로 부른다
 windows-core = "0.62"
 raw-window-handle = "0.6"
+
+[[example]]
+name = "audio_check"
+required-features = ["audio"]

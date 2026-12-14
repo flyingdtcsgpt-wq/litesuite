@@ -10,11 +10,16 @@
 //! - [`images`]: 메모 속 그림을 뒤에서 풀어 텍스처로 들고 있는 곳
 //! - [`editor`]: 글 사이에 그림과 재생 막대가 보이는 편집기
 //! - [`sketch`]: 손으로 그리는 스케치 판
+//! - [`wav`]: 녹음 파일(WAV) 읽고 쓰기, 표본율 바꾸기
+//! - [`audio`]: 마이크 녹음과 재생(`audio` 기능을 켰을 때)
 
 pub mod attach;
+#[cfg(feature = "audio")]
+pub mod audio;
 pub mod calc;
 pub mod editor;
 pub mod grab;
 pub mod images;
 pub mod scan;
 pub mod sketch;
+pub mod wav;

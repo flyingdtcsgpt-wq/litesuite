@@ -75,17 +75,19 @@ impl Memo {
 
     /// 파일들: 메모는 열고, 그림은 이 메모에 넣는다.
     fn take_files(&mut self, files: Vec<PathBuf>, source: Option<String>) {
-        let (mut pictures, mut others) = (vec![], 0);
+        let (mut pictures, mut sounds, mut others) = (vec![], vec![], 0);
         for f in files {
             match fsutil::ext_lower(&f).as_str() {
                 "md" | "txt" => self.switch_to(&f),
                 e if scan::IMAGE_EXTS.contains(&e) => pictures.push(f),
+                e if scan::AUDIO_EXTS.contains(&e) => sounds.push(f),
                 _ => others += 1,
             }
         }
         self.insert_image_files(&pictures, source.as_deref());
+        self.insert_audio_files(&sounds);
         if others > 0 {
-            self.notify(format!("메모(.md·.txt)와 그림(PNG·JPG·GIF·WebP·BMP)만 받습니다 — {others}개는 건너뛰었습니다"));
+            self.notify(format!("메모(.md·.txt), 그림(PNG·JPG·GIF·WebP·BMP), 소리 파일만 받습니다 — {others}개는 건너뛰었습니다"));
         }
     }
 
@@ -270,6 +272,10 @@ impl Memo {
 
     /// 이 메모를 휴지통으로 보낸다. 이 메모만 쓰던 그림·첨부도 함께 보낸다.
     pub(crate) fn trash_note(&mut self) {
+        if self.deck.recording.as_ref().is_some_and(|r| r.note == self.doc.path) {
+            self.stop_recording();
+        }
+        self.deck.stop_playing();
         if self.doc.dirty() {
             let _ = self.doc.save();
         }
