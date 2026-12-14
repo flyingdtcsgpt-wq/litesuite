@@ -15,6 +15,7 @@ crates/suite-core   경로·설정·카탈로그·바구니·handoff·동기화�
                     sys.rs: 코어 수·남은 메모리·메모리 예산, MemoryGate(큰 작업을 메모리 예산 안에서만 동시에)
                     wav.rs: 녹음 파일(WAV) 쓰기·조금씩 읽기·표본율 바꾸기(windowed-sinc)
                     ai.rs: AI 정리 설정과 키 보관(Windows DPAPI), 녹음 나눌 자리 찾기, 받아쓴 결과 읽기, 정리 부탁 글 짓기(통신 없음)
+                    schedule.rs: 달력 일정 줄 읽고 쓰기·반복 규칙·하루 일정 모으기(워크스페이스 달력과 붙임쪽지가 같이 쓴다)
 crates/suite-note   메모 편집기 공통: scan.rs(그림·녹음 줄·체크 상자·시각 표시 찾기) + editor.rs(글 사이 그림·재생 막대)
                     + attach.rs(첨부·출처) + grab.rs(끌어 놓은 것·클립보드에서 그림과 출처) + calc.rs + sketch.rs
                     + audio.rs(cpal 녹음·재생, `audio` 기능을 켠 메모장만)
@@ -37,6 +38,8 @@ apps/pdf            lite-pdf     ops.rs(lopdf, 페이지 작업) + render.rs(PDF
                                  + annot.rs(주석 모델·좌표 변환·외관 스트림) + annot_ui.rs(도구·페이지 위 편집) + sign.rs(서명 보관·래스터화)
 apps/memo           lite-memo    panels.rs(화면) + tools.rs(그림·스케치·계산기·첨부 정리) + record.rs(녹음 막대·재생·시각 표시)
                                  + organize.rs(AI 정리 창: 허브를 띄워 진행을 읽고 결과를 녹음 아래에 넣기). 문서는 suite-core textdoc
+apps/sticky         lite-sticky  main.rs(쪽지마다 창 하나: 바탕 창 + egui 딸린 창, 자리·색·높이 기억) + today.rs(오늘 일정 쪽지)
+                                 + instance.rs(127.0.0.1 포트로 하나만 띄우기, 두 번째 실행은 할 일만 넘김) + autostart.rs(로그인할 때)
 apps/workspace      lite-workspace  문서·달력·마인드맵·가계부(평문 파일)
 apps/hwp            lite-hwp     hwp5.rs(OLE)·hwpx.rs(zip/XML) → model.rs → layout.rs(쪽 나누기) → 화면(gui.rs)·pdfout.rs
 apps/media          lite-media   ff.rs(ffprobe·인자 만들기·진행률) + gui.rs
@@ -63,7 +66,7 @@ scripts/package.sh  번들과 패키지 원본 만들기
 | `config/<모듈>.json` | ✅ settings | 모듈별 설정. `modules.json`(설치 목록), `hub.json` 포함 |
 | `presets/<모듈>/<이름>.json` | ✅ presets | 압축·이미지 최적화 프리셋 등 |
 | `workspace/` (위치 바꿀 수 있음) | ✅ workspace | 메모(.md/.txt). 2단계 워크스페이스와 같은 폴더를 씁니다 |
-| `local/` | ❌ | `sync.json`(원격 경로·기기 이름), `sync-state/`(3-way 기준), `locks/`, `assoc.json`, `workspace.json`, `find/`(파일 검색 색인 `index.bin`, 찾을 곳 `places.json`) |
+| `local/` | ❌ | `sync.json`(원격 경로·기기 이름), `sync-state/`(3-way 기준), `locks/`, `assoc.json`, `workspace.json`, `find/`(파일 검색 색인 `index.bin`, 찾을 곳 `places.json`), `ai.json`(AI 정리 설정·키), `sticky.json`(쪽지 자리·크기·색), `sticky.port`(떠 있는 붙임쪽지 찾기) |
 | `engines/<id>/` | ❌ | pdfium.dll, ffmpeg.exe·ffprobe.exe, libmpv-2.dll + LICENSE.txt |
 | `local/player/watch_later/` | ❌ | 플레이어 이어 보기 위치 |
 | `modules/<id>/` | ❌ | 허브가 설치한 모듈 exe |
@@ -282,7 +285,7 @@ packages/index.json
 ## 9. 다음 단계
 
 설계 문서의 1·2·3단계는 모두 끝났습니다. PDF 주석·서명·형광펜, PDF 용량 줄이기, 압축 속 그림 보기, 무손실 캡처까지 들어갔고,
-처음 설계에 없던 파일 검색(`lite-find`)이 더해져 모듈은 13개입니다.
+처음 설계에 없던 파일 검색(`lite-find`)과 붙임쪽지(`lite-sticky`)가 더해져 모듈은 14개입니다.
 
 단축키는 `suite_ui::shortcut`이나 키 이벤트마다 딸린 modifiers로 판정합니다.
 `InputState::modifiers`는 프레임 끝 상태라서, Ctrl을 같은 프레임에 떼면 Ctrl+S 같은 단축키를 놓칩니다.

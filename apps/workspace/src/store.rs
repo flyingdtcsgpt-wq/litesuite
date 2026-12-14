@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use suite_core::{fsutil, SuitePaths};
 
 pub const DIARY: &str = "일기";
-pub const EVENTS: &str = "일정";
+pub const EVENTS: &str = suite_core::schedule::EVENTS;
 pub const MINDMAP: &str = "마인드맵";
 pub const LEDGER: &str = "가계부";
 pub const SPECIAL: &[&str] = &[DIARY, EVENTS, MINDMAP, LEDGER];

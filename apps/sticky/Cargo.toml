@@ -1,0 +1,20 @@
+[package]
+name = "lite-sticky"
+version.workspace = true
+edition.workspace = true
+description = "LiteSuite 붙임쪽지"
+
+[dependencies]
+suite-core.workspace = true
+suite-ui.workspace = true
+suite-note.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

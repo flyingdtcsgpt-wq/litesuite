@@ -10,7 +10,7 @@ mod ledger;
 mod mindmap;
 mod store;
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::{Datelike, NaiveDate};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -62,22 +62,7 @@ pub fn weekday_ko(d: NaiveDate) -> &'static str {
     weekday_name(d.weekday())
 }
 
-pub fn weekday_name(w: Weekday) -> &'static str {
-    match w {
-        Weekday::Mon => "월",
-        Weekday::Tue => "화",
-        Weekday::Wed => "수",
-        Weekday::Thu => "목",
-        Weekday::Fri => "금",
-        Weekday::Sat => "토",
-        Weekday::Sun => "일",
-    }
-}
-
-pub fn days_in_month(year: i32, month: u32) -> u32 {
-    let (ny, nm) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
-    NaiveDate::from_ymd_opt(ny, nm, 1).and_then(|d| d.pred_opt()).map(|d| d.day()).unwrap_or(30)
-}
+pub use suite_core::schedule::{days_in_month, weekday_name};
 
 /// 동기화가 남긴 충돌 사본 안내 줄. 처리하면 목록에서 뺀다.
 pub fn conflict_banner(ui: &mut egui::Ui, copies: &mut Vec<PathBuf>, msg: &mut Option<String>) {
@@ -110,18 +95,24 @@ const USAGE: &str = "\
 lite-workspace — LiteSuite 워크스페이스(문서·달력·마인드맵·가계부)
 
   lite-workspace [파일]                   메모와 같은 폴더의 평문 파일을 쓴다
+  lite-workspace --calendar              달력을 펼쳐서 연다(붙임쪽지의 📅)
 ";
 
 fn main() {
     suite_core::help_if_asked("lite-workspace", USAGE);
     let args = LaunchArgs::from_env();
     let file = args.files().into_iter().next();
+    let calendar = args.positional.iter().any(|a| a == "--calendar");
     let _ = suite_ui::eframe::run_native(
         "LiteSuite 워크스페이스",
         suite_ui::native_options("litesuite-workspace", [1200.0, 780.0]),
         Box::new(move |cc| {
             suite_ui::init(&cc.egui_ctx);
-            Ok(Box::new(App::new(file, &cc.egui_ctx)))
+            let mut app = App::new(file, &cc.egui_ctx);
+            if calendar {
+                app.settings.tab = Tab::Calendar;
+            }
+            Ok(Box::new(app))
         }),
     );
 }

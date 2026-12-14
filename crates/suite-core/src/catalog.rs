@@ -1,4 +1,4 @@
-//! 스위트 13개 모듈의 정의. 허브가 설치·확장자 연결·안내에 사용한다.
+//! 스위트 14개 모듈의 정의. 허브가 설치·확장자 연결·안내에 사용한다.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Area { Core, ViewArchive, Convert, Knowledge }
@@ -193,6 +193,12 @@ pub const MODULES: &[ModuleDef] = &[
         replaces: "메모장",
         summary: "바로 뜨는 평문·마크다운 메모 — 그림·스케치·할 일·계산, 스크래치패드, 워크스페이스 폴더 공유",
         sync: SyncPolicy::Workspace, open_exts: &["md", "txt"], verbs: &[],
+    },
+    ModuleDef {
+        id: "sticky", exe: "lite-sticky", name: "붙임쪽지", area: Area::Knowledge, phase: 3, implemented: true,
+        replaces: "스티커 메모",
+        summary: "바탕화면에 붙여 두는 색 쪽지 — 맨 위·맨 아래 고정, 할 일·계산·그림, 오늘 일정 쪽지, 메모장과 같은 폴더",
+        sync: SyncPolicy::Workspace, open_exts: &[], verbs: &[],
     },
     ModuleDef {
         id: "workspace", exe: "lite-workspace", name: "통합 로컬 워크스페이스", area: Area::Knowledge, phase: 2, implemented: true,

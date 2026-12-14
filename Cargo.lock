@@ -3190,6 +3190,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-sticky"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs",
+ "serde",
+ "serde_json",
+ "suite-core",
+ "suite-note",
+ "suite-ui",
+ "winreg 0.55.0",
+]
+
+[[package]]
 name = "lite-view"
 version = "0.1.0"
 dependencies = [
