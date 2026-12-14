@@ -521,6 +521,13 @@ impl NoteEditor {
         self.put_cursor(ctx, id, text, from + what.len());
     }
 
+    /// 글의 `at`(바이트) 자리에 글을 넣는다. 그 뒤에 있던 커서는 함께 밀려, 쓰던 자리가 그대로 남는다.
+    pub fn insert_at(&mut self, ctx: &egui::Context, id: egui::Id, text: &mut String, at: usize, what: &str) {
+        let chr = text[..at].chars().count();
+        text.insert_str(at, what);
+        shift_cursor(ctx, id, chr, what.chars().count() as isize);
+    }
+
     /// 그림·녹음처럼 줄을 통째로 차지하는 것을 넣는다. 커서가 있는 줄이 비어 있으면 그 줄에, 아니면 그 아랫줄에 넣고,
     /// 커서는 넣은 것 바로 아래 빈 줄에 둔다(이어서 쓰거나 또 넣기 좋게).
     pub fn insert_block(&mut self, ctx: &egui::Context, id: egui::Id, text: &mut String, block: &str) {

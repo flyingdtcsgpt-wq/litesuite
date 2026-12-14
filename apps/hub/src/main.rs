@@ -3,6 +3,7 @@
 //!
 //! 사용법은 [`USAGE`] 하나로 관리한다(`lite-hub --help`로 같은 글이 나온다).
 
+mod ai;
 mod assoc;
 mod engine;
 mod gui;
@@ -29,6 +30,8 @@ lite-hub — LiteSuite 허브(상주하지 않는다. 필요할 때 열어 관�
   lite-hub module update [--from 폴더]         새 버전이 있는 모듈을 모두 올린다
   lite-hub assoc apply | remove | export 연결.reg
   lite-hub basket list | add 파일... | clear
+  lite-hub ai organize <녹음> --out <결과.md> [--notes <메모>] [--label 이름]
+                                             녹음을 받아쓰고 정리한다(메모장의 AI로 정리가 부른다)
 ";
 
 fn main() {
@@ -128,6 +131,11 @@ fn cli(args: &[String], quiet: bool) -> Result<()> {
                 packages::install(&src, &id)?;
                 println!("{id}: {from} → {to}");
             }
+        }
+        ["ai", "organize", file, ..] => {
+            let out = opt(args, "--out").context("결과를 쓸 파일(--out)을 적으세요")?;
+            let notes = opt(args, "--notes").map(PathBuf::from);
+            ai::organize(&PathBuf::from(file), &PathBuf::from(out), notes.as_deref(), opt(args, "--label").as_deref())?;
         }
         ["assoc", "apply", ..] => println!("{}", assoc::apply(&packages::HubSettings::load())?),
         ["assoc", "remove", ..] => {

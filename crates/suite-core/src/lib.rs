@@ -13,7 +13,10 @@
 //! - [`engines`] : 공용 엔진(PDFium, FFmpeg) 위치 관리
 //! - [`fonts`]   : 시스템 한글 글꼴(메모리 매핑)
 //! - [`sys`]     : 코어 수·남은 메모리
+//! - [`wav`]     : 녹음 파일(WAV) 읽고 쓰기, 표본율 바꾸기
+//! - [`ai`]      : AI 정리(선택) 설정과 받아쓴 글 다듬기. 통신은 허브가 맡는다
 
+pub mod ai;
 pub mod basket;
 pub mod catalog;
 pub mod engines;
@@ -26,6 +29,7 @@ pub mod settings;
 pub mod sync;
 pub mod sys;
 pub mod textdoc;
+pub mod wav;
 
 pub use paths::SuitePaths;
 

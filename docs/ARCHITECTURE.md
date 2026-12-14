@@ -13,6 +13,11 @@
 ```
 crates/suite-core   경로·설정·카탈로그·바구니·handoff·동기화·엔진 위치·시스템 글꼴 찾기 (GUI 없음, 테스트 포함)
                     sys.rs: 코어 수·남은 메모리·메모리 예산, MemoryGate(큰 작업을 메모리 예산 안에서만 동시에)
+                    wav.rs: 녹음 파일(WAV) 쓰기·조금씩 읽기·표본율 바꾸기(windowed-sinc)
+                    ai.rs: AI 정리 설정과 키 보관(Windows DPAPI), 녹음 나눌 자리 찾기, 받아쓴 결과 읽기, 정리 부탁 글 짓기(통신 없음)
+crates/suite-note   메모 편집기 공통: scan.rs(그림·녹음 줄·체크 상자·시각 표시 찾기) + editor.rs(글 사이 그림·재생 막대)
+                    + attach.rs(첨부·출처) + grab.rs(끌어 놓은 것·클립보드에서 그림과 출처) + calc.rs + sketch.rs
+                    + audio.rs(cpal 녹음·재생, `audio` 기능을 켠 메모장만)
 crates/suite-image  이미지 읽기 공통: 디코딩, 색 프로파일(ICC)→sRGB, 크기 조절, JPEG 인코딩(mozjpeg 방식)
                     embedded.rs(다른 파일 속에 든 JPEG 찾기: RAW의 카메라 미리보기) + psd.rs(PSD·PSB의 합친 그림 읽기)
 crates/suite-ui     egui 공통: 한글 글꼴, 파일 대화상자, 끌어놓기, "보내기" 메뉴, 토스트, 단축키 판정, 창 제목(set_title),
@@ -21,6 +26,7 @@ crates/suite-ui     egui 공통: 한글 글꼴, 파일 대화상자, 끌어놓�
 crates/suite-archive 압축 엔진(만들기·풀기·검사·미리보기) + reader.rs(압축 속 항목을 아무 순서로 여러 번 읽는 창구)
                     압축 도구와 이미지 뷰어가 같이 쓴다
 apps/hub            lite-hub     engine.rs(엔진 내려받기: 이어받기·해시 확인) + packages.rs(모듈 설치·검증·정리) + gui.rs
+                                 + ai.rs(`ai organize`: 녹음을 받아쓰기·정리 서비스에 보내고 결과를 파일로. 메모장이 부른다)
 apps/zip            lite-zip     gui.rs + main.rs(CLI). 엔진은 suite-archive
 apps/view           lite-view    source.rs(그림이 있는 곳: 파일 또는 압축 속 항목) + loader.rs(백그라운드 디코딩:
                                  화면 크기 미리보기 → 필요할 때 원본) + ui.rs
@@ -29,7 +35,8 @@ apps/view           lite-view    source.rs(그림이 있는 곳: 파일 또는 �
 apps/imgopt         lite-imgopt  engine.rs + gui.rs
 apps/pdf            lite-pdf     ops.rs(lopdf, 페이지 작업) + render.rs(PDFium, 그리기·글자 위치) + shrink.rs(용량 줄이기)
                                  + annot.rs(주석 모델·좌표 변환·외관 스트림) + annot_ui.rs(도구·페이지 위 편집) + sign.rs(서명 보관·래스터화)
-apps/memo           lite-memo    doc.rs(인코딩·충돌) + markdown.rs
+apps/memo           lite-memo    panels.rs(화면) + tools.rs(그림·스케치·계산기·첨부 정리) + record.rs(녹음 막대·재생·시각 표시)
+                                 + organize.rs(AI 정리 창: 허브를 띄워 진행을 읽고 결과를 녹음 아래에 넣기). 문서는 suite-core textdoc
 apps/workspace      lite-workspace  문서·달력·마인드맵·가계부(평문 파일)
 apps/hwp            lite-hwp     hwp5.rs(OLE)·hwpx.rs(zip/XML) → model.rs → layout.rs(쪽 나누기) → 화면(gui.rs)·pdfout.rs
 apps/media          lite-media   ff.rs(ffprobe·인자 만들기·진행률) + gui.rs

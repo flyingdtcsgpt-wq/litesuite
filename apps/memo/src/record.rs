@@ -63,7 +63,7 @@ impl Deck {
     }
 
     /// 녹음 길이. 한 번 알아본 것은 기억해 둔다.
-    fn length(&mut self, file: &Path) -> Option<f64> {
+    pub(crate) fn length(&mut self, file: &Path) -> Option<f64> {
         if let Some(known) = self.lengths.get(file) {
             return *known;
         }
@@ -384,11 +384,6 @@ impl Memo {
                 self.notify(format!("{e:#}"));
             }
         }
-    }
-
-    /// 녹음을 AI로 정리한다(받아쓰기와 요약).
-    fn organize(&mut self, _file: &Path) {
-        self.notify("AI 정리는 준비 중입니다");
     }
 
     /// `[3:12]`를 눌렀다: 그 위의 녹음을 그 시각부터 들려준다.

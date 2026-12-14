@@ -12,6 +12,7 @@
 //! 단축키: Ctrl+N 새 메모, Ctrl+S 저장, Ctrl+E 미리보기, Ctrl+F 찾기, Ctrl+L 할 일(체크 상자),
 //! Ctrl+T 녹음 시각 표시, Ctrl+휠·Ctrl+=/- 글자 크기.
 
+mod organize;
 mod panels;
 mod record;
 mod tools;
@@ -115,6 +116,8 @@ struct Memo {
     cleanup: Option<Vec<PathBuf>>,
     /// 녹음기와 재생기
     deck: record::Deck,
+    /// AI로 정리(선택)
+    organizer: organize::Organizer,
     /// 뒤에서 내려받은 그림이 돌아오는 길
     fetched: (std::sync::mpsc::Sender<tools::Fetched>, std::sync::mpsc::Receiver<tools::Fetched>),
     /// 창에 끌어 놓은 것을 직접 받는 통로(브라우저의 그림과 출처까지 받으려고). 첫 프레임에 단다
@@ -159,6 +162,7 @@ impl Memo {
             calculator: tools::Calculator::default(),
             cleanup: None,
             deck: record::Deck::new(ctx),
+            organizer: Default::default(),
             fetched: std::sync::mpsc::channel(),
             #[cfg(windows)]
             drops: None,
@@ -301,6 +305,7 @@ impl suite_ui::eframe::App for Memo {
         self.take_fetched();
         self.take_pasted(&ctx);
         self.watch_audio(&ctx);
+        self.watch_organize(&ctx);
         self.shortcuts(&ctx);
 
         // 자동 저장(입력 멈춘 뒤 0.8초)
@@ -331,6 +336,7 @@ impl suite_ui::eframe::App for Memo {
         // 떠 있는 창은 글상자보다 먼저 그린다(스케치의 Ctrl+Z가 글상자로 가지 않게)
         self.sketch_window(&ctx);
         self.cleanup_window(&ctx);
+        self.organize_window(&ctx);
 
         self.sidebar(ui, &st);
         self.status_bar(ui, &st);
@@ -348,6 +354,7 @@ impl suite_ui::eframe::App for Memo {
     fn on_exit(&mut self) {
         // 녹음하고 있었으면 파일을 마무리한다
         self.stop_recording();
+        self.organizer.cancel();
         if self.doc.dirty() && !self.doc.changed_on_disk() {
             let _ = self.doc.save();
         }
